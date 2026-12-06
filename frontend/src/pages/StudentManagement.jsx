@@ -1,0 +1,515 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Users,
+  Plus,
+  Search,
+  QrCode,
+  Download,
+  Printer,
+  Edit2,
+  Check,
+  X,
+  AlertCircle,
+  Eye,
+  Filter
+} from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { studentService } from '../services/studentService';
+import { classService } from '../services/classService';
+import { useAuth } from '../hooks/useAuth';
+
+export default function StudentManagement() {
+  const { isAdmin } = useAuth();
+  const [students, setStudents] = useState([]);
+  const [classes, setClasses] = useState([]);
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
+
+  // Modals
+  const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [selectedStudent, setSelectedStudent] = useState(null);
+
+  // Form Fields
+  const [admissionNumber, setAdmissionNumber] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [gender, setGender] = useState('Male');
+  const [rollNumber, setRollNumber] = useState('');
+  const [formClassId, setFormClassId] = useState('');
+  const [guardianName, setGuardianName] = useState('');
+  const [guardianPhone, setGuardianPhone] = useState('');
+
+  const qrBadgeRef = useRef(null);
+
+  const loadData = async () => {
+    setIsLoading(true);
+    try {
+      const cls = await classService.getAllClasses(true);
+      setClasses(cls || []);
+      const std = await studentService.getStudents(selectedClassId || null, searchQuery);
+      setStudents(std || []);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to load students');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, [selectedClassId]);
+
+  const handleSearch = (e) => {
+    e.preventDefault();
+    loadData();
+  };
+
+  const openCreateModal = () => {
+    setSelectedStudent(null);
+    setAdmissionNumber(`ADM-2026-${Math.floor(100 + Math.random() * 900)}`);
+    setFullName('');
+    setGender('Male');
+    setRollNumber('');
+    setFormClassId(classes[0]?.id || '');
+    setGuardianName('');
+    setGuardianPhone('');
+    setIsFormModalOpen(true);
+    setErrorMessage('');
+  };
+
+  const openEditModal = (s) => {
+    setSelectedStudent(s);
+    setAdmissionNumber(s.admissionNumber);
+    setFullName(s.fullName);
+    setGender(s.gender || 'Male');
+    setRollNumber(s.rollNumber || '');
+    setFormClassId(s.classId);
+    setGuardianName(s.guardianName || '');
+    setGuardianPhone(s.guardianPhone || '');
+    setIsFormModalOpen(true);
+    setErrorMessage('');
+  };
+
+  const openQrModal = (s) => {
+    setSelectedStudent(s);
+    setIsQrModalOpen(true);
+  };
+
+  const handleSaveStudent = async (e) => {
+    e.preventDefault();
+    setErrorMessage('');
+    try {
+      if (selectedStudent) {
+        await studentService.updateStudent(selectedStudent.id, {
+          admissionNumber,
+          fullName,
+          gender,
+          rollNumber,
+          classId: Number(formClassId),
+          guardianName,
+          guardianPhone,
+        });
+        setSuccessMessage('Student details updated successfully.');
+      } else {
+        await studentService.createStudent({
+          admissionNumber,
+          fullName,
+          gender,
+          rollNumber,
+          classId: Number(formClassId),
+          guardianName,
+          guardianPhone,
+        });
+        setSuccessMessage('Student added and QR code generated successfully.');
+      }
+      setIsFormModalOpen(false);
+      await loadData();
+      setTimeout(() => setSuccessMessage(''), 3000);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to save student');
+    }
+  };
+
+  const handleToggleActive = async (id) => {
+    try {
+      await studentService.toggleStudentActive(id);
+      await loadData();
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to change student status');
+    }
+  };
+
+  const printBadge = () => {
+    window.print();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Student Management</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Student enrollment, QR attendance badge generation, and profile management
+          </p>
+        </div>
+
+        {isAdmin && (
+          <button
+            onClick={openCreateModal}
+            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition self-start sm:self-auto"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add New Student</span>
+          </button>
+        )}
+      </div>
+
+      {/* Feedback Messages */}
+      {successMessage && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-lg flex items-center gap-2">
+          <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{successMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="p-3 bg-red-50 border border-red-200 text-red-800 text-xs rounded-lg flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
+
+      {/* Filter and Search Bar */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3">
+        <div className="sm:w-64">
+          <select
+            value={selectedClassId}
+            onChange={(e) => setSelectedClassId(e.target.value)}
+            className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+          >
+            <option value="">All Classes</option>
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.className} - Section {c.section}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <form onSubmit={handleSearch} className="flex-1 flex gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by student name or admission number..."
+              className="w-full pl-9 pr-4 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold"
+          >
+            Search
+          </button>
+        </form>
+      </div>
+
+      {/* Students Table */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-semibold border-b border-slate-200">
+              <tr>
+                <th className="px-5 py-3">Adm. No</th>
+                <th className="px-5 py-3">Student Name</th>
+                <th className="px-5 py-3">Class</th>
+                <th className="px-5 py-3">Roll No</th>
+                <th className="px-5 py-3">Guardian</th>
+                <th className="px-5 py-3 text-center">QR Badge</th>
+                <th className="px-5 py-3">Status</th>
+                <th className="px-5 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700">
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-8 text-center text-slate-400">
+                    Loading students...
+                  </td>
+                </tr>
+              ) : students.length > 0 ? (
+                students.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50 transition">
+                    <td className="px-5 py-3 font-mono font-semibold text-slate-900">
+                      {s.admissionNumber}
+                    </td>
+                    <td className="px-5 py-3 font-bold text-slate-900">{s.fullName}</td>
+                    <td className="px-5 py-3 text-blue-700 font-semibold">
+                      {s.className} - {s.section}
+                    </td>
+                    <td className="px-5 py-3">{s.rollNumber || '-'}</td>
+                    <td className="px-5 py-3 text-slate-600">
+                      {s.guardianName ? `${s.guardianName} (${s.guardianPhone || ''})` : '-'}
+                    </td>
+                    <td className="px-5 py-3 text-center">
+                      <button
+                        onClick={() => openQrModal(s)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition text-[11px] font-semibold"
+                        title="View / Print QR Badge"
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>View Badge</span>
+                      </button>
+                    </td>
+                    <td className="px-5 py-3">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                          s.active
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {s.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      {isAdmin && (
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => openEditModal(s)}
+                            className="p-1 text-slate-600 hover:bg-slate-100 rounded"
+                            title="Edit Student"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleToggleActive(s.id)}
+                            className={`p-1 rounded text-xs font-semibold ${
+                              s.active ? 'text-red-600 hover:bg-red-50' : 'text-emerald-600 hover:bg-emerald-50'
+                            }`}
+                            title={s.active ? 'Deactivate Student' : 'Activate Student'}
+                          >
+                            {s.active ? 'Deactivate' : 'Activate'}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={8} className="px-5 py-8 text-center text-slate-400">
+                    No students found matching current filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* QR Code Identification Badge Modal */}
+      {isQrModalOpen && selectedStudent && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 border border-slate-200 text-center">
+            <div className="flex justify-between items-center mb-4 no-print">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Official Student ID Badge
+              </span>
+              <button
+                onClick={() => setIsQrModalOpen(false)}
+                className="p-1 rounded text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Printable ID Card Container */}
+            <div
+              ref={qrBadgeRef}
+              className="p-5 rounded-2xl border-2 border-blue-600 bg-gradient-to-b from-blue-50/60 to-white shadow-sm space-y-3"
+            >
+              <div className="border-b border-blue-200 pb-2">
+                <h4 className="font-extrabold text-blue-900 text-sm tracking-tight">
+                  GOVT. ADARSH RURAL SCHOOL
+                </h4>
+                <p className="text-[10px] text-blue-700 font-medium">Digital Attendance Card</p>
+              </div>
+
+              {/* QR Code Container */}
+              <div className="flex justify-center py-2">
+                <div className="p-3 bg-white rounded-xl shadow-inner border border-slate-200 inline-block">
+                  <QRCodeSVG
+                    value={selectedStudent.qrCodeUuid}
+                    size={160}
+                    level="H"
+                    includeMargin={true}
+                  />
+                </div>
+              </div>
+
+              {/* Student Details */}
+              <div className="space-y-1">
+                <h3 className="font-bold text-slate-900 text-base">{selectedStudent.fullName}</h3>
+                <p className="text-xs font-semibold text-blue-600">
+                  {selectedStudent.className} - Section {selectedStudent.section}
+                </p>
+                <div className="flex justify-center gap-3 text-[11px] text-slate-600 font-mono pt-1">
+                  <span>Adm: {selectedStudent.admissionNumber}</span>
+                  <span>Roll: {selectedStudent.rollNumber || 'N/A'}</span>
+                </div>
+                <div className="text-[10px] text-slate-400 font-mono mt-1">
+                  ID: {selectedStudent.qrCodeUuid}
+                </div>
+              </div>
+            </div>
+
+            {/* Print Controls */}
+            <div className="mt-5 flex items-center justify-center gap-3 no-print">
+              <button
+                onClick={printBadge}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print Badge</span>
+              </button>
+              <button
+                onClick={() => setIsQrModalOpen(false)}
+                className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Student Modal */}
+      {isFormModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-lg w-full p-6 border border-slate-200">
+            <h3 className="text-base font-bold text-slate-900 mb-4">
+              {selectedStudent ? 'Edit Student Details' : 'Enroll New Student'}
+            </h3>
+
+            <form onSubmit={handleSaveStudent} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Admission Number
+                  </label>
+                  <input
+                    type="text"
+                    value={admissionNumber}
+                    onChange={(e) => setAdmissionNumber(e.target.value)}
+                    placeholder="e.g. ADM-2026-101"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Roll Number</label>
+                  <input
+                    type="text"
+                    value={rollNumber}
+                    onChange={(e) => setRollNumber(e.target.value)}
+                    placeholder="e.g. 01"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Enter student full name"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Class & Section</label>
+                  <select
+                    value={formClassId}
+                    onChange={(e) => setFormClassId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    required
+                  >
+                    <option value="">-- Choose Class --</option>
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.className} - Section {c.section}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Gender</label>
+                  <select
+                    value={gender}
+                    onChange={(e) => setGender(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Guardian Name</label>
+                  <input
+                    type="text"
+                    value={guardianName}
+                    onChange={(e) => setGuardianName(e.target.value)}
+                    placeholder="Father/Mother name"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Contact Phone</label>
+                  <input
+                    type="text"
+                    value={guardianPhone}
+                    onChange={(e) => setGuardianPhone(e.target.value)}
+                    placeholder="+91..."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsFormModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
+                >
+                  Save Student
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

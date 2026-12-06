@@ -1,0 +1,28 @@
+# Dependencies & Build Outputs
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+backend/target/
+
+# Environment & Local Secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+**/application-local.yml
+
+# Logs & OS Files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# IDE Configs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/

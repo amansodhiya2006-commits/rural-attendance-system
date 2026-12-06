@@ -1,0 +1,152 @@
+package com.rural.attendance.service;
+
+import com.rural.attendance.dto.CreateStudentRequest;
+import com.rural.attendance.dto.StudentDto;
+import com.rural.attendance.entity.ClassEntity;
+import com.rural.attendance.entity.Student;
+import com.rural.attendance.exception.BadRequestException;
+import com.rural.attendance.exception.ConflictException;
+import com.rural.attendance.exception.ResourceNotFoundException;
+import com.rural.attendance.repository.ClassRepository;
+import com.rural.attendance.repository.StudentRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+public class StudentService {
+
+    private final StudentRepository studentRepository;
+    private final ClassRepository classRepository;
+
+    public StudentService(StudentRepository studentRepository, ClassRepository classRepository) {
+        this.studentRepository = studentRepository;
+        this.classRepository = classRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public List<StudentDto> searchStudents(Long classId, String query, Boolean activeOnly) {
+        List<Student> students = studentRepository.searchStudents(
+                classId,
+                (query != null && !query.trim().isEmpty()) ? query.trim() : null,
+                activeOnly
+        );
+        return students.stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<StudentDto> getStudentsByClass(Long classId, Boolean activeOnly) {
+        List<Student> students = (activeOnly != null && activeOnly)
+                ? studentRepository.findBySchoolClassIdAndActive(classId, true)
+                : studentRepository.findBySchoolClassId(classId);
+
+        return students.stream().map(this::toDto).collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public StudentDto getStudentById(Long id) {
+        Student student = studentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
+        return toDto(student);
+    }
+
+    @Transactional(readOnly = true)
+    public StudentDto getStudentByQrUuid(String qrCodeUuid) {
+        Student student = studentRepository.findByQrCodeUuid(qrCodeUuid.trim())
+                .orElseThrow(() -> new ResourceNotFoundException("No student found with QR identifier: " + qrCodeUuid));
+        return toDto(student);
+    }
+
+    @Transactional
+    public StudentDto createStudent(CreateStudentRequest request) {
+        if (studentRepository.existsByAdmissionNumber(request.getAdmissionNumber().trim())) {
+            throw new ConflictException("Admission number already exists: " + request.getAdmissionNumber());
+        }
+
+        ClassEntity classEntity = classRepository.findById(request.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
+
+        Student student = new Student();
+        student.setAdmissionNumber(request.getAdmissionNumber().trim());
+        student.setFullName(request.getFullName().trim());
+        student.setGender(request.getGender());
+        student.setDateOfBirth(request.getDateOfBirth());
+        student.setRollNumber(request.getRollNumber() != null ? request.getRollNumber().trim() : null);
+        student.setSchoolClass(classEntity);
+        student.setGuardianName(request.getGuardianName());
+        student.setGuardianPhone(request.getGuardianPhone());
+        student.setActive(true);
+
+        // Generate non-sensitive, opaque QR identifier
+        String qrUuid = "STU-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
+        student.setQrCodeUuid(qrUuid);
+
+        return toDto(studentRepository.save(student));
+    }
+
+    @Transactional
+    public StudentDto updateStudent(Long id, CreateStudentRequest request) {
+        Student student = studentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
+
+        if (!student.getAdmissionNumber().equalsIgnoreCase(request.getAdmissionNumber().trim())) {
+            if (studentRepository.existsByAdmissionNumber(request.getAdmissionNumber().trim())) {
+                throw new ConflictException("Admission number already in use by another student");
+            }
+            student.setAdmissionNumber(request.getAdmissionNumber().trim());
+        }
+
+        ClassEntity classEntity = classRepository.findById(request.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
+
+        student.setFullName(request.getFullName().trim());
+        student.setGender(request.getGender());
+        student.setDateOfBirth(request.getDateOfBirth());
+        student.setRollNumber(request.getRollNumber());
+        student.setSchoolClass(classEntity);
+        student.setGuardianName(request.getGuardianName());
+        student.setGuardianPhone(request.getGuardianPhone());
+
+        return toDto(studentRepository.save(student));
+    }
+
+    @Transactional
+    public StudentDto toggleStudentActive(Long id) {
+        Student student = studentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
+        // Soft deactivate preserving historical attendance records
+        student.setActive(!Boolean.TRUE.equals(student.getActive()));
+        return toDto(studentRepository.save(student));
+    }
+
+    @Transactional
+    public StudentDto regenerateQrCode(Long id) {
+        Student student = studentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
+
+        String newQrUuid = "STU-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
+        student.setQrCodeUuid(newQrUuid);
+        return toDto(studentRepository.save(student));
+    }
+
+    public StudentDto toDto(Student s) {
+        StudentDto dto = new StudentDto();
+        dto.setId(s.getId());
+        dto.setAdmissionNumber(s.getAdmissionNumber());
+        dto.setFullName(s.getFullName());
+        dto.setGender(s.getGender());
+        dto.setDateOfBirth(s.getDateOfBirth());
+        dto.setRollNumber(s.getRollNumber());
+        dto.setClassId(s.getSchoolClass().getId());
+        dto.setClassName(s.getSchoolClass().getClassName());
+        dto.setSection(s.getSchoolClass().getSection());
+        dto.setQrCodeUuid(s.getQrCodeUuid());
+        dto.setGuardianName(s.getGuardianName());
+        dto.setGuardianPhone(s.getGuardianPhone());
+        dto.setActive(s.getActive());
+        return dto;
+    }
+}
