@@ -186,8 +186,13 @@ export default function Reports() {
               <label className="block text-slate-500 font-semibold mb-1">Year</label>
               <input
                 type="number"
+                min="2000"
+                max="2100"
                 value={selectedYear}
-                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                onChange={(e) => {
+                  const val = Math.max(2000, Math.min(2100, Number(e.target.value) || 2026));
+                  setSelectedYear(val);
+                }}
                 className="w-24 px-3 py-1 rounded-lg border border-slate-300 font-semibold"
               />
             </div>
@@ -199,7 +204,10 @@ export default function Reports() {
               <input
                 type="number"
                 value={threshold}
-                onChange={(e) => setThreshold(Number(e.target.value))}
+                onChange={(e) => {
+                  const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                  setThreshold(val);
+                }}
                 min="0"
                 max="100"
                 className="w-20 px-3 py-1 rounded-lg border border-slate-300 font-semibold"

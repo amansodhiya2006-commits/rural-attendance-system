@@ -50,7 +50,13 @@ public class WebSecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/auth/**", "/api/auth/**").permitAll()
+                .requestMatchers(
+                    "/auth/login", "/api/auth/login",
+                    "/auth/google", "/api/auth/google",
+                    "/auth/mobile/**", "/api/auth/mobile/**",
+                    "/auth/config", "/api/auth/config",
+                    "/auth/health", "/api/auth/health"
+                ).permitAll()
                 .requestMatchers(HttpMethod.GET, "/classes/**", "/api/classes/**").hasAnyRole("ADMIN", "TEACHER")
                 .requestMatchers(HttpMethod.POST, "/classes/**", "/api/classes/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.PUT, "/classes/**", "/api/classes/**").hasRole("ADMIN")

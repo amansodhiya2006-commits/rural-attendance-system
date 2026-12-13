@@ -11,9 +11,9 @@ spring:
       - optional:file:.env[.properties]
       - optional:file:../.env[.properties]
   datasource:
-    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:rural_attendance_db}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8
-    username: ${DB_USER:root}
-    password: ${DB_PASSWORD:}
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:rural_attendance_db}?sslMode=${DB_SSL_MODE:DISABLED}&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8
+    username: ${DB_USER:attendance_app}
+    password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
@@ -30,6 +30,12 @@ spring:
 app:
   seed:
     enabled: ${SEED_DEMO_DATA:false}
+  otp:
+    demo-mode: ${OTP_DEMO_MODE:false}
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:}
+  auth:
+    allowed-email-domains: ${ALLOWED_EMAIL_DOMAINS:ruraledu.in,gmail.com,edu.in,gov.in}
   jwt:
     secret: ${JWT_SECRET}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}

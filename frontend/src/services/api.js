@@ -22,14 +22,22 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    if (error.response && error.response.status === 401) {
-      // Token expired or invalid
+    if (error.response && error.response.status === 401 && navigator.onLine) {
       localStorage.removeItem('rural_auth_token');
       localStorage.removeItem('rural_auth_user');
       if (window.location.pathname !== '/login') {
         window.location.href = '/login?expired=true';
       }
     }
+
+    const fieldErrors = error.response?.data?.data;
+    if (fieldErrors && typeof fieldErrors === 'object' && !Array.isArray(fieldErrors)) {
+      const details = Object.values(fieldErrors).join(' ');
+      if (details) {
+        return Promise.reject(new Error(details));
+      }
+    }
+
     const message = error.response?.data?.message || error.message || 'Network communication error';
     return Promise.reject(new Error(message));
   }

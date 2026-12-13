@@ -1,23 +1,77 @@
 import api from './api';
 
+const TOKEN_KEY = 'rural_auth_token';
+const USER_KEY = 'rural_auth_user';
+
+function persistSession(authData) {
+  if (authData && authData.token) {
+    localStorage.setItem(TOKEN_KEY, authData.token);
+    localStorage.setItem(USER_KEY, JSON.stringify(authData));
+  }
+}
+
 export const authService = {
+  async getAuthConfig() {
+    const res = await api.get('/auth/config');
+    return res.data;
+  },
+
   async login(username, password) {
     const res = await api.post('/auth/login', { username, password });
     if (res.success && res.data) {
-      localStorage.setItem('rural_auth_token', res.data.token);
-      localStorage.setItem('rural_auth_user', JSON.stringify(res.data));
+      persistSession(res.data);
+    }
+    return res.data;
+  },
+
+  async requestMobileOtp(phoneNumber) {
+    const res = await api.post('/auth/mobile/request-otp', { phoneNumber });
+    return res.data;
+  },
+
+  async verifyMobileOtp(phoneNumber, otp) {
+    const res = await api.post('/auth/mobile/verify-otp', { phoneNumber, otp });
+    if (res.success && res.data) {
+      persistSession(res.data);
+    }
+    return res.data;
+  },
+
+  async loginWithGoogle(idToken) {
+    const res = await api.post('/auth/google', { idToken });
+    if (res.success && res.data) {
+      persistSession(res.data);
+    }
+    return res.data;
+  },
+
+  async refreshSession() {
+    const res = await api.post('/auth/refresh');
+    if (res.success && res.data) {
+      persistSession(res.data);
     }
     return res.data;
   },
 
   getCurrentUser() {
-    const saved = localStorage.getItem('rural_auth_user');
-    return saved ? JSON.parse(saved) : null;
+    const saved = localStorage.getItem(USER_KEY);
+    if (!saved) return null;
+    try {
+      return JSON.parse(saved);
+    } catch {
+      return null;
+    }
+  },
+
+  isSessionExpired(user = null) {
+    const target = user || this.getCurrentUser();
+    if (!target || !target.expiresAt) return false;
+    return Date.now() >= Number(target.expiresAt);
   },
 
   logout() {
-    localStorage.removeItem('rural_auth_token');
-    localStorage.removeItem('rural_auth_user');
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
   },
 
   async getProfile() {

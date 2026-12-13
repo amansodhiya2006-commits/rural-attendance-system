@@ -1,9 +1,6 @@
 package com.rural.attendance.controller;
 
-import com.rural.attendance.dto.ApiResponse;
-import com.rural.attendance.dto.AuthResponse;
-import com.rural.attendance.dto.LoginRequest;
-import com.rural.attendance.dto.UserProfileDto;
+import com.rural.attendance.dto.*;
 import com.rural.attendance.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -23,10 +20,44 @@ public class AuthController {
         this.authService = authService;
     }
 
+    @GetMapping("/health")
+    public ResponseEntity<ApiResponse<Map<String, String>>> health() {
+        return ResponseEntity.ok(ApiResponse.ok("Service healthy", Map.of("status", "UP")));
+    }
+
+    @GetMapping("/config")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getAuthConfig() {
+        return ResponseEntity.ok(ApiResponse.ok(authService.getPublicAuthConfig()));
+    }
+
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request) {
         AuthResponse response = authService.login(request);
         return ResponseEntity.ok(ApiResponse.ok("Login successful", response));
+    }
+
+    @PostMapping("/google")
+    public ResponseEntity<ApiResponse<AuthResponse>> loginWithGoogle(@Valid @RequestBody GoogleLoginRequest request) {
+        AuthResponse response = authService.loginWithGoogle(request);
+        return ResponseEntity.ok(ApiResponse.ok("Google sign-in successful", response));
+    }
+
+    @PostMapping("/mobile/request-otp")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> requestMobileOtp(@Valid @RequestBody MobileOtpRequest request) {
+        Map<String, Object> result = authService.requestMobileOtp(request);
+        return ResponseEntity.ok(ApiResponse.ok("OTP generated successfully", result));
+    }
+
+    @PostMapping("/mobile/verify-otp")
+    public ResponseEntity<ApiResponse<AuthResponse>> verifyMobileOtp(@Valid @RequestBody MobileOtpVerifyRequest request) {
+        AuthResponse response = authService.verifyMobileOtp(request);
+        return ResponseEntity.ok(ApiResponse.ok("Mobile OTP login successful", response));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<ApiResponse<AuthResponse>> refreshSession() {
+        AuthResponse response = authService.refreshSession();
+        return ResponseEntity.ok(ApiResponse.ok("Session refreshed", response));
     }
 
     @GetMapping("/me")
@@ -50,14 +81,8 @@ public class AuthController {
 
     @PostMapping("/teachers")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<ApiResponse<UserProfileDto>> createTeacher(@RequestBody Map<String, String> body) {
-        String name = body.get("name");
-        String username = body.get("username");
-        String email = body.get("email");
-        String password = body.get("password");
-        String phone = body.get("phoneNumber");
-
-        UserProfileDto created = authService.createTeacher(name, username, email, password, phone);
+    public ResponseEntity<ApiResponse<UserProfileDto>> createTeacher(@Valid @RequestBody CreateTeacherRequest request) {
+        UserProfileDto created = authService.createTeacher(request);
         return ResponseEntity.ok(ApiResponse.ok("Teacher account created successfully", created));
     }
 

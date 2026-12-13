@@ -1,18 +1,64 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService } from '../services/authService';
 
 const AuthContext = createContext(null);
+const REFRESH_THRESHOLD_MS = 15 * 60 * 1000; // Refresh token automatically if within 15 min of expiry
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => authService.getCurrentUser());
+  const [user, setUser] = useState(() => {
+    const saved = authService.getCurrentUser();
+    if (saved && navigator.onLine && authService.isSessionExpired(saved)) {
+      authService.logout();
+      return null;
+    }
+    return saved;
+  });
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    const saved = authService.getCurrentUser();
-    if (saved) {
-      setUser(saved);
+  const logout = useCallback(() => {
+    authService.logout();
+    setUser(null);
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    if (!navigator.onLine) return null;
+    try {
+      const updated = await authService.refreshSession();
+      if (updated) setUser(updated);
+      return updated;
+    } catch (err) {
+      return null;
     }
   }, []);
+
+  // Monitor JWT session lifecycle while online; preserve offline session when disconnected
+  useEffect(() => {
+    const checkSession = async () => {
+      const current = authService.getCurrentUser();
+      if (!current) return;
+
+      if (navigator.onLine) {
+        if (authService.isSessionExpired(current)) {
+          logout();
+          if (window.location.pathname !== '/login') {
+            window.location.href = '/login?expired=true';
+          }
+          return;
+        }
+        if (current.expiresAt && current.expiresAt - Date.now() < REFRESH_THRESHOLD_MS) {
+          await refreshSession();
+        }
+      }
+    };
+
+    checkSession();
+    const intervalId = setInterval(checkSession, 60000);
+    window.addEventListener('online', checkSession);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('online', checkSession);
+    };
+  }, [logout, refreshSession]);
 
   const login = async (username, password) => {
     setLoading(true);
@@ -27,17 +73,53 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const logout = () => {
-    authService.logout();
-    setUser(null);
+  const loginWithMobileOtp = async (phoneNumber, otp) => {
+    setLoading(true);
+    try {
+      const data = await authService.verifyMobileOtp(phoneNumber, otp);
+      setUser(data);
+      return { success: true, data };
+    } catch (err) {
+      return { success: false, error: err.message || 'OTP verification failed' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loginWithGoogle = async (idToken) => {
+    setLoading(true);
+    try {
+      const data = await authService.loginWithGoogle(idToken);
+      setUser(data);
+      return { success: true, data };
+    } catch (err) {
+      return { success: false, error: err.message || 'Google Sign-In failed' };
+    } finally {
+      setLoading(false);
+    }
   };
 
   const isAdmin = user?.role === 'ROLE_ADMIN';
   const isTeacher = user?.role === 'ROLE_TEACHER' || isAdmin;
   const isAuthenticated = !!user;
+  const isOfflineSession = isAuthenticated && !navigator.onLine;
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, isAdmin, isTeacher, isAuthenticated, loading }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        login,
+        loginWithMobileOtp,
+        loginWithGoogle,
+        logout,
+        refreshSession,
+        isAdmin,
+        isTeacher,
+        isAuthenticated,
+        isOfflineSession,
+        loading,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

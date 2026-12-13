@@ -1,5 +1,5 @@
 // Service Worker: Offline-first caching for Rural Attendance Management System
-const CACHE_NAME = 'rural-attend-cache-v1';
+const CACHE_NAME = 'rural-attend-cache-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -28,7 +28,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // For API requests, do network-first or pass-through
+  // For API requests, do network-first and return structured offline response when unreachable
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(request).catch(() => {
@@ -47,11 +47,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Only cache same-origin GET static requests (never cache POST or third-party auth scripts)
+  if (request.method !== 'GET' || url.origin !== self.location.origin) {
+    return;
+  }
+
   // For app shell and assets, cache-first with network fallback
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       if (cachedResponse) {
-        // Fetch in background to update cache
         fetch(request).then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             caches.open(CACHE_NAME).then((cache) => cache.put(request, networkResponse.clone()));

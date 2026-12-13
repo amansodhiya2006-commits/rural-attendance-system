@@ -13,6 +13,13 @@ import {
 import { classService } from '../services/classService';
 import { authService } from '../services/authService';
 import { useAuth } from '../hooks/useAuth';
+import {
+  validateClassFields,
+  validatePersonName,
+  validateEmailWithDomain,
+  validateIndianMobile,
+  USERNAME_REGEX
+} from '../utils/validators';
 
 export default function ClassManagement() {
   const { isAdmin } = useAuth();
@@ -26,7 +33,10 @@ export default function ClassManagement() {
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+  const [isTeacherModalOpen, setIsTeacherModalOpen] = useState(false);
   const [selectedClass, setSelectedClass] = useState(null);
+  const [modalError, setModalError] = useState('');
+  const [allowedDomains, setAllowedDomains] = useState(['ruraledu.in', 'gmail.com', 'edu.in', 'gov.in']);
 
   // Form Fields
   const [className, setClassName] = useState('');
@@ -34,14 +44,27 @@ export default function ClassManagement() {
   const [academicYear, setAcademicYear] = useState('2026-2027');
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
 
+  // Teacher Form Fields
+  const [teacherName, setTeacherName] = useState('');
+  const [teacherUsername, setTeacherUsername] = useState('');
+  const [teacherEmail, setTeacherEmail] = useState('');
+  const [teacherPhone, setTeacherPhone] = useState('');
+  const [teacherPassword, setTeacherPassword] = useState('');
+
   const loadData = async () => {
     setIsLoading(true);
     try {
       const data = await classService.getAllClasses();
       setClasses(data || []);
       if (isAdmin && navigator.onLine) {
-        const teacherList = await authService.getTeachers();
+        const [teacherList, authCfg] = await Promise.all([
+          authService.getTeachers(),
+          authService.getAuthConfig().catch(() => null),
+        ]);
         setTeachers(teacherList || []);
+        if (authCfg?.allowedEmailDomains?.length) {
+          setAllowedDomains(authCfg.allowedEmailDomains);
+        }
       }
     } catch (err) {
       setErrorMessage(err.message || 'Failed to load classes');
@@ -61,6 +84,7 @@ export default function ClassManagement() {
     setAcademicYear('2026-2027');
     setIsModalOpen(true);
     setErrorMessage('');
+    setModalError('');
   };
 
   const openEditModal = (c) => {
@@ -70,6 +94,7 @@ export default function ClassManagement() {
     setAcademicYear(c.academicYear);
     setIsModalOpen(true);
     setErrorMessage('');
+    setModalError('');
   };
 
   const openAssignModal = (c) => {
@@ -77,26 +102,42 @@ export default function ClassManagement() {
     setSelectedTeacherId(teachers[0]?.id || '');
     setIsAssignModalOpen(true);
     setErrorMessage('');
+    setModalError('');
+  };
+
+  const openTeacherModal = () => {
+    setTeacherName('');
+    setTeacherUsername('');
+    setTeacherEmail('');
+    setTeacherPhone('');
+    setTeacherPassword('');
+    setModalError('');
+    setIsTeacherModalOpen(true);
   };
 
   const handleSaveClass = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+    setModalError('');
+
+    const classErr = validateClassFields({ className, section, academicYear });
+    if (classErr) return setModalError(classErr);
+
     try {
       if (selectedClass) {
         await classService.updateClass(selectedClass.id, {
           schoolId: selectedClass.schoolId,
-          className,
-          section,
-          academicYear,
+          className: className.trim(),
+          section: section.trim(),
+          academicYear: academicYear.trim(),
         });
         setSuccessMessage('Class updated successfully.');
       } else {
         await classService.createClass({
           schoolId: 1, // Default primary school ID
-          className,
-          section,
-          academicYear,
+          className: className.trim(),
+          section: section.trim(),
+          academicYear: academicYear.trim(),
         });
         setSuccessMessage('Class created successfully.');
       }
@@ -104,7 +145,46 @@ export default function ClassManagement() {
       await loadData();
       setTimeout(() => setSuccessMessage(''), 3000);
     } catch (err) {
-      setErrorMessage(err.message || 'Failed to save class');
+      setModalError(err.message || 'Failed to save class');
+    }
+  };
+
+  const handleCreateTeacher = async (e) => {
+    e.preventDefault();
+    setModalError('');
+
+    const nameErr = validatePersonName(teacherName, 'Teacher full name', true);
+    if (nameErr) return setModalError(nameErr);
+
+    const trimmedUser = teacherUsername.trim();
+    if (!trimmedUser || trimmedUser.length < 3 || !USERNAME_REGEX.test(trimmedUser)) {
+      return setModalError('Username must be 3+ characters (letters, numbers, dots, underscores, or hyphens).');
+    }
+
+    const emailErr = validateEmailWithDomain(teacherEmail, allowedDomains);
+    if (emailErr) return setModalError(emailErr);
+
+    const phoneErr = validateIndianMobile(teacherPhone, 'Mobile number', true);
+    if (phoneErr) return setModalError(phoneErr);
+
+    if (!teacherPassword || teacherPassword.length < 6) {
+      return setModalError('Password must be at least 6 characters.');
+    }
+
+    try {
+      await authService.createTeacher({
+        name: teacherName.trim(),
+        username: trimmedUser,
+        email: teacherEmail.trim().toLowerCase(),
+        phoneNumber: teacherPhone.trim(),
+        password: teacherPassword,
+      });
+      setIsTeacherModalOpen(false);
+      setSuccessMessage('Teacher account created successfully.');
+      await loadData();
+      setTimeout(() => setSuccessMessage(''), 3000);
+    } catch (err) {
+      setModalError(err.message || 'Failed to create teacher');
     }
   };
 
@@ -145,13 +225,22 @@ export default function ClassManagement() {
         </div>
 
         {isAdmin && (
-          <button
-            onClick={openCreateModal}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add New Class</span>
-          </button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <button
+              onClick={openTeacherModal}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold shadow-sm transition"
+            >
+              <Users className="w-4 h-4" />
+              <span>Add Teacher</span>
+            </button>
+            <button
+              onClick={openCreateModal}
+              className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add New Class</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -284,6 +373,13 @@ export default function ClassManagement() {
               {selectedClass ? 'Edit Class Details' : 'Create New Class'}
             </h3>
 
+            {modalError && (
+              <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSaveClass} className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Class Name</label>
@@ -383,6 +479,105 @@ export default function ClassManagement() {
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
                 >
                   Assign Teacher
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Create Teacher Account Modal */}
+      {isTeacherModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border border-slate-200">
+            <h3 className="text-base font-bold text-slate-900 mb-1">Register Teacher Account</h3>
+            <p className="text-[11px] text-slate-500 mb-4">
+              Allowed mail domains: {allowedDomains.join(', ')}
+            </p>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateTeacher} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Full Name (Letters Only)</label>
+                <input
+                  type="text"
+                  value={teacherName}
+                  onChange={(e) => setTeacherName(e.target.value)}
+                  placeholder="e.g. Kavita Verma"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Username</label>
+                  <input
+                    type="text"
+                    value={teacherUsername}
+                    onChange={(e) => setTeacherUsername(e.target.value)}
+                    placeholder="e.g. teacher3"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Mobile Number (10 Digits)</label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={14}
+                    value={teacherPhone}
+                    onChange={(e) => setTeacherPhone(e.target.value.replace(/[^0-9+\-\s]/g, ''))}
+                    placeholder="e.g. 9826012345"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">School / Permitted Email</label>
+                <input
+                  type="email"
+                  value={teacherEmail}
+                  onChange={(e) => setTeacherEmail(e.target.value)}
+                  placeholder="e.g. kavita@ruraledu.in"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Password (Min 6 chars)</label>
+                <input
+                  type="password"
+                  value={teacherPassword}
+                  onChange={(e) => setTeacherPassword(e.target.value)}
+                  placeholder="Enter secure password"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div className="pt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsTeacherModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
+                >
+                  Create Teacher
                 </button>
               </div>
             </form>

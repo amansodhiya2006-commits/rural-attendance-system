@@ -17,6 +17,12 @@ import { QRCodeSVG } from 'qrcode.react';
 import { studentService } from '../services/studentService';
 import { classService } from '../services/classService';
 import { useAuth } from '../hooks/useAuth';
+import {
+  validateAdmissionNumber,
+  validatePersonName,
+  validateDigitsOnly,
+  validateIndianMobile
+} from '../utils/validators';
 
 export default function StudentManagement() {
   const { isAdmin } = useAuth();
@@ -41,6 +47,7 @@ export default function StudentManagement() {
   const [formClassId, setFormClassId] = useState('');
   const [guardianName, setGuardianName] = useState('');
   const [guardianPhone, setGuardianPhone] = useState('');
+  const [formError, setFormError] = useState('');
 
   const qrBadgeRef = useRef(null);
 
@@ -78,6 +85,7 @@ export default function StudentManagement() {
     setGuardianPhone('');
     setIsFormModalOpen(true);
     setErrorMessage('');
+    setFormError('');
   };
 
   const openEditModal = (s) => {
@@ -91,6 +99,7 @@ export default function StudentManagement() {
     setGuardianPhone(s.guardianPhone || '');
     setIsFormModalOpen(true);
     setErrorMessage('');
+    setFormError('');
   };
 
   const openQrModal = (s) => {
@@ -101,27 +110,44 @@ export default function StudentManagement() {
   const handleSaveStudent = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+    setFormError('');
+
+    const admErr = validateAdmissionNumber(admissionNumber);
+    if (admErr) return setFormError(admErr);
+
+    const nameErr = validatePersonName(fullName, 'Student full name', true);
+    if (nameErr) return setFormError(nameErr);
+
+    const rollErr = validateDigitsOnly(rollNumber, 'Roll number', { required: false, minLength: 1, maxLength: 5 });
+    if (rollErr) return setFormError(rollErr);
+
+    const guardNameErr = validatePersonName(guardianName, 'Guardian name', false);
+    if (guardNameErr) return setFormError(guardNameErr);
+
+    const phoneErr = validateIndianMobile(guardianPhone, 'Guardian phone', false);
+    if (phoneErr) return setFormError(phoneErr);
+
     try {
       if (selectedStudent) {
         await studentService.updateStudent(selectedStudent.id, {
-          admissionNumber,
-          fullName,
+          admissionNumber: admissionNumber.trim(),
+          fullName: fullName.trim(),
           gender,
-          rollNumber,
+          rollNumber: rollNumber.trim(),
           classId: Number(formClassId),
-          guardianName,
-          guardianPhone,
+          guardianName: guardianName.trim(),
+          guardianPhone: guardianPhone.trim(),
         });
         setSuccessMessage('Student details updated successfully.');
       } else {
         await studentService.createStudent({
-          admissionNumber,
-          fullName,
+          admissionNumber: admissionNumber.trim(),
+          fullName: fullName.trim(),
           gender,
-          rollNumber,
+          rollNumber: rollNumber.trim(),
           classId: Number(formClassId),
-          guardianName,
-          guardianPhone,
+          guardianName: guardianName.trim(),
+          guardianPhone: guardianPhone.trim(),
         });
         setSuccessMessage('Student added and QR code generated successfully.');
       }
@@ -129,7 +155,7 @@ export default function StudentManagement() {
       await loadData();
       setTimeout(() => setSuccessMessage(''), 3000);
     } catch (err) {
-      setErrorMessage(err.message || 'Failed to save student');
+      setFormError(err.message || 'Failed to save student');
     }
   };
 
@@ -398,6 +424,13 @@ export default function StudentManagement() {
               {selectedStudent ? 'Edit Student Details' : 'Enroll New Student'}
             </h3>
 
+            {formError && (
+              <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSaveStudent} className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -414,11 +447,13 @@ export default function StudentManagement() {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Roll Number</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Roll Number (Digits Only)</label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    maxLength={5}
                     value={rollNumber}
-                    onChange={(e) => setRollNumber(e.target.value)}
+                    onChange={(e) => setRollNumber(e.target.value.replace(/\D/g, ''))}
                     placeholder="e.g. 01"
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
@@ -480,12 +515,14 @@ export default function StudentManagement() {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Contact Phone</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Contact Phone (10 Digits)</label>
                   <input
-                    type="text"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={14}
                     value={guardianPhone}
-                    onChange={(e) => setGuardianPhone(e.target.value)}
-                    placeholder="+91..."
+                    onChange={(e) => setGuardianPhone(e.target.value.replace(/[^0-9+\-\s]/g, ''))}
+                    placeholder="e.g. 9811100001"
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                 </div>
