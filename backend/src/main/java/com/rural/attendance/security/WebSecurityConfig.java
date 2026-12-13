@@ -52,6 +52,7 @@ public class WebSecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/auth/login", "/api/auth/login",
+                    "/auth/register-teacher", "/api/auth/register-teacher",
                     "/auth/google", "/api/auth/google",
                     "/auth/mobile/**", "/api/auth/mobile/**",
                     "/auth/config", "/api/auth/config",

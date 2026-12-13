@@ -29,7 +29,13 @@ public class ClassController {
     @GetMapping
     public ResponseEntity<ApiResponse<List<ClassDto>>> getAllClasses(
             @RequestParam(required = false, defaultValue = "false") Boolean activeOnly) {
-        List<ClassDto> classes = classService.getAllClasses(activeOnly);
+        User user = authService.getCurrentAuthenticatedUser();
+        List<ClassDto> classes;
+        if ("ROLE_ADMIN".equals(user.getRole())) {
+            classes = classService.getAllClasses(activeOnly);
+        } else {
+            classes = classService.getClassesForTeacher(user.getId());
+        }
         return ResponseEntity.ok(ApiResponse.ok(classes));
     }
 
@@ -47,7 +53,8 @@ public class ClassController {
 
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<ClassDto>> getClassById(@PathVariable Long id) {
-        ClassDto classDto = classService.getClassById(id);
+        User user = authService.getCurrentAuthenticatedUser();
+        ClassDto classDto = classService.getClassById(id, user);
         return ResponseEntity.ok(ApiResponse.ok(classDto));
     }
 

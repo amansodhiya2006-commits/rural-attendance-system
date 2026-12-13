@@ -1,14 +1,23 @@
 import { getDb, setMeta } from './db';
 
-// Classes Cache
+// Classes Cache (replaces cached classes with current authorized list)
 export async function cacheClasses(classes) {
   const db = await getDb();
   const tx = db.transaction('cached_classes', 'readwrite');
+  await tx.store.clear();
   for (const c of classes) {
     await tx.store.put(c);
   }
   await tx.done;
   await setMeta('classes_cached_at', new Date().toISOString());
+}
+
+export async function clearAuthorizedCaches() {
+  const db = await getDb();
+  const tx = db.transaction(['cached_classes', 'cached_students'], 'readwrite');
+  await tx.objectStore('cached_classes').clear();
+  await tx.objectStore('cached_students').clear();
+  await tx.done;
 }
 
 export async function getCachedClasses() {

@@ -27,10 +27,11 @@ public class ReportController {
     @GetMapping("/daily")
     public ResponseEntity<ApiResponse<DailyReportDto>> getDailyReport(
             @RequestParam Long classId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) String period) {
         LocalDate reportDate = (date != null) ? date : LocalDate.now();
         User currentUser = authService.getCurrentAuthenticatedUser();
-        DailyReportDto report = reportService.getDailyReport(classId, reportDate, currentUser);
+        DailyReportDto report = reportService.getDailyReport(classId, reportDate, period, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(report));
     }
 

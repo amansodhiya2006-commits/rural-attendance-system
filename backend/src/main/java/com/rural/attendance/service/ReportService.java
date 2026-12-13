@@ -56,18 +56,47 @@ public class ReportService {
 
     @Transactional(readOnly = true)
     public DailyReportDto getDailyReport(Long classId, LocalDate date, User currentUser) {
+        return getDailyReport(classId, date, null, currentUser);
+    }
+
+    @Transactional(readOnly = true)
+    public DailyReportDto getDailyReport(Long classId, LocalDate date, String period, User currentUser) {
         verifyClassAccess(currentUser, classId);
 
         ClassEntity classEntity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + classId));
 
         List<Student> students = studentRepository.findBySchoolClassIdAndActive(classId, true);
-        List<AttendanceSession> sessions = sessionRepository.findBySchoolClassIdAndAttendanceDate(classId, date);
+        List<AttendanceSession> sessions = sessionRepository.findBySchoolClassIdAndAttendanceDate(classId, date)
+                .stream()
+                .sorted(Comparator.comparing(AttendanceSession::getId))
+                .collect(Collectors.toList());
+
+        List<DailyReportDto.SessionOptionDto> availableSessions = sessions.stream()
+                .map(s -> new DailyReportDto.SessionOptionDto(
+                        s.getId(),
+                        s.getPeriod(),
+                        s.getSessionName(),
+                        s.getStatus()
+                ))
+                .collect(Collectors.toList());
+
+        String normalizedPeriod = (period != null && !period.isBlank()) ? period.trim().toUpperCase() : null;
+        AttendanceSession mainSession = null;
+        if (!sessions.isEmpty()) {
+            if (normalizedPeriod != null) {
+                mainSession = sessions.stream()
+                        .filter(s -> normalizedPeriod.equalsIgnoreCase(s.getPeriod()))
+                        .findFirst()
+                        .orElse(null);
+            } else {
+                mainSession = sessions.get(0);
+            }
+        }
 
         Long mainSessionId = null;
         Map<Long, AttendanceRecord> recordByStudent = new HashMap<>();
-        if (!sessions.isEmpty()) {
-            AttendanceSession mainSession = sessions.get(0);
+        if (mainSession != null) {
             mainSessionId = mainSession.getId();
             List<AttendanceRecord> records = recordRepository.findBySessionId(mainSession.getId());
             for (AttendanceRecord r : records) {
@@ -112,6 +141,9 @@ public class ReportService {
         DailyReportDto report = new DailyReportDto();
         report.setReportDate(date);
         report.setSessionId(mainSessionId);
+        report.setPeriod(mainSession != null ? mainSession.getPeriod() : normalizedPeriod);
+        report.setSessionName(mainSession != null ? mainSession.getSessionName() : null);
+        report.setAvailableSessions(availableSessions);
         report.setClassId(classEntity.getId());
         report.setClassName(classEntity.getClassName());
         report.setSection(classEntity.getSection());

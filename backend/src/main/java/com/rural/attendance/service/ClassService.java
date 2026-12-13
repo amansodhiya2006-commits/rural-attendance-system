@@ -16,6 +16,7 @@ import com.rural.attendance.repository.SchoolRepository;
 import com.rural.attendance.repository.StudentRepository;
 import com.rural.attendance.repository.TeacherClassAssignmentRepository;
 import com.rural.attendance.repository.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,7 +61,12 @@ public class ClassService {
     }
 
     @Transactional(readOnly = true)
-    public ClassDto getClassById(Long id) {
+    public ClassDto getClassById(Long id, User currentUser) {
+        if (currentUser != null && !"ROLE_ADMIN".equals(currentUser.getRole())) {
+            if (!assignmentRepository.existsByTeacherIdAndSchoolClassId(currentUser.getId(), id)) {
+                throw new AccessDeniedException("You are not assigned to access this class");
+            }
+        }
         ClassEntity entity = classRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + id));
         return toDto(entity);

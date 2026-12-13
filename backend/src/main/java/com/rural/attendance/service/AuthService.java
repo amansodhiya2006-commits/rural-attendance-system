@@ -210,7 +210,8 @@ public class AuthService {
     }
 
     private Optional<User> findUserByIdentifier(String identifier) {
-        Optional<User> byUserOrEmail = userRepository.findByUsernameOrEmail(identifier, identifier);
+        String trimmed = identifier.trim();
+        Optional<User> byUserOrEmail = userRepository.findByUsernameOrEmail(trimmed, trimmed.toLowerCase());
         if (byUserOrEmail.isPresent()) {
             return byUserOrEmail;
         }
@@ -273,6 +274,18 @@ public class AuthService {
 
     @Transactional
     public UserProfileDto createTeacher(CreateTeacherRequest request) {
+        User saved = saveNewTeacherEntity(request);
+        return toDto(saved);
+    }
+
+    @Transactional
+    public AuthResponse registerTeacher(CreateTeacherRequest request) {
+        User saved = saveNewTeacherEntity(request);
+        String jwt = tokenProvider.generateTokenFromUsername(saved.getUsername());
+        return buildAuthResponse(saved, jwt);
+    }
+
+    private User saveNewTeacherEntity(CreateTeacherRequest request) {
         String username = request.getUsername().trim();
         String email = request.getEmail().trim().toLowerCase();
         String normalizedPhone = normalizeIndianMobile(request.getPhoneNumber());
@@ -298,8 +311,7 @@ public class AuthService {
         teacher.setPhoneNumber("+91 " + normalizedPhone);
         teacher.setActive(true);
 
-        User saved = userRepository.save(teacher);
-        return toDto(saved);
+        return userRepository.save(teacher);
     }
 
     @Transactional

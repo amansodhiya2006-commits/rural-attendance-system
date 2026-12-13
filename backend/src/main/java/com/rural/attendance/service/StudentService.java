@@ -4,15 +4,20 @@ import com.rural.attendance.dto.CreateStudentRequest;
 import com.rural.attendance.dto.StudentDto;
 import com.rural.attendance.entity.ClassEntity;
 import com.rural.attendance.entity.Student;
+import com.rural.attendance.entity.User;
 import com.rural.attendance.exception.BadRequestException;
 import com.rural.attendance.exception.ConflictException;
 import com.rural.attendance.exception.ResourceNotFoundException;
 import com.rural.attendance.repository.ClassRepository;
 import com.rural.attendance.repository.StudentRepository;
+import com.rural.attendance.repository.TeacherClassAssignmentRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -21,24 +26,63 @@ public class StudentService {
 
     private final StudentRepository studentRepository;
     private final ClassRepository classRepository;
+    private final TeacherClassAssignmentRepository assignmentRepository;
 
-    public StudentService(StudentRepository studentRepository, ClassRepository classRepository) {
+    public StudentService(StudentRepository studentRepository,
+                          ClassRepository classRepository,
+                          TeacherClassAssignmentRepository assignmentRepository) {
         this.studentRepository = studentRepository;
         this.classRepository = classRepository;
+        this.assignmentRepository = assignmentRepository;
+    }
+
+    private void verifyClassAccess(User currentUser, Long classId) {
+        if (currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole())) {
+            return;
+        }
+        if (!assignmentRepository.existsByTeacherIdAndSchoolClassId(currentUser.getId(), classId)) {
+            throw new AccessDeniedException("You are not assigned to access students of this class");
+        }
     }
 
     @Transactional(readOnly = true)
-    public List<StudentDto> searchStudents(Long classId, String query, Boolean activeOnly) {
+    public List<StudentDto> searchStudents(Long classId, String query, Boolean activeOnly, User currentUser) {
+        boolean isRestrictedTeacher = currentUser != null && !"ROLE_ADMIN".equals(currentUser.getRole());
+        Set<Long> assignedClassIds = Collections.emptySet();
+
+        if (isRestrictedTeacher) {
+            if (classId != null) {
+                verifyClassAccess(currentUser, classId);
+            } else {
+                assignedClassIds = assignmentRepository.findByTeacherId(currentUser.getId())
+                        .stream()
+                        .map(a -> a.getSchoolClass().getId())
+                        .collect(Collectors.toSet());
+                if (assignedClassIds.isEmpty()) {
+                    return Collections.emptyList();
+                }
+            }
+        }
+
         List<Student> students = studentRepository.searchStudents(
                 classId,
                 (query != null && !query.trim().isEmpty()) ? query.trim() : null,
                 activeOnly
         );
+
+        if (isRestrictedTeacher && classId == null) {
+            final Set<Long> allowedIds = assignedClassIds;
+            students = students.stream()
+                    .filter(s -> allowedIds.contains(s.getSchoolClass().getId()))
+                    .collect(Collectors.toList());
+        }
+
         return students.stream().map(this::toDto).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
-    public List<StudentDto> getStudentsByClass(Long classId, Boolean activeOnly) {
+    public List<StudentDto> getStudentsByClass(Long classId, Boolean activeOnly, User currentUser) {
+        verifyClassAccess(currentUser, classId);
         List<Student> students = (activeOnly != null && activeOnly)
                 ? studentRepository.findBySchoolClassIdAndActive(classId, true)
                 : studentRepository.findBySchoolClassId(classId);
@@ -47,16 +91,18 @@ public class StudentService {
     }
 
     @Transactional(readOnly = true)
-    public StudentDto getStudentById(Long id) {
+    public StudentDto getStudentById(Long id, User currentUser) {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
+        verifyClassAccess(currentUser, student.getSchoolClass().getId());
         return toDto(student);
     }
 
     @Transactional(readOnly = true)
-    public StudentDto getStudentByQrUuid(String qrCodeUuid) {
+    public StudentDto getStudentByQrUuid(String qrCodeUuid, User currentUser) {
         Student student = studentRepository.findByQrCodeUuid(qrCodeUuid.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("No student found with QR identifier: " + qrCodeUuid));
+        verifyClassAccess(currentUser, student.getSchoolClass().getId());
         return toDto(student);
     }
 

@@ -36,6 +36,12 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok("Login successful", response));
     }
 
+    @PostMapping("/register-teacher")
+    public ResponseEntity<ApiResponse<AuthResponse>> registerTeacher(@Valid @RequestBody CreateTeacherRequest request) {
+        AuthResponse response = authService.registerTeacher(request);
+        return ResponseEntity.ok(ApiResponse.ok("Teacher registered successfully", response));
+    }
+
     @PostMapping("/google")
     public ResponseEntity<ApiResponse<AuthResponse>> loginWithGoogle(@Valid @RequestBody GoogleLoginRequest request) {
         AuthResponse response = authService.loginWithGoogle(request);

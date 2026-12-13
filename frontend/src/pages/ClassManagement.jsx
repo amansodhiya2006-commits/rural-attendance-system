@@ -25,6 +25,7 @@ export default function ClassManagement() {
   const { isAdmin } = useAuth();
   const [classes, setClasses] = useState([]);
   const [teachers, setTeachers] = useState([]);
+  const [allTeacherUsers, setAllTeacherUsers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -33,8 +34,11 @@ export default function ClassManagement() {
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+  const [isAssignClassToTeacherOpen, setIsAssignClassToTeacherOpen] = useState(false);
   const [isTeacherModalOpen, setIsTeacherModalOpen] = useState(false);
   const [selectedClass, setSelectedClass] = useState(null);
+  const [selectedTeacherObj, setSelectedTeacherObj] = useState(null);
+  const [selectedClassForTeacherId, setSelectedClassForTeacherId] = useState('');
   const [modalError, setModalError] = useState('');
   const [allowedDomains, setAllowedDomains] = useState(['ruraledu.in', 'gmail.com', 'edu.in', 'gov.in']);
 
@@ -57,11 +61,13 @@ export default function ClassManagement() {
       const data = await classService.getAllClasses();
       setClasses(data || []);
       if (isAdmin && navigator.onLine) {
-        const [teacherList, authCfg] = await Promise.all([
+        const [teacherList, allUsers, authCfg] = await Promise.all([
           authService.getTeachers(),
+          authService.getAllUsers().catch(() => []),
           authService.getAuthConfig().catch(() => null),
         ]);
         setTeachers(teacherList || []);
+        setAllTeacherUsers((allUsers || []).filter((u) => u.role === 'ROLE_TEACHER'));
         if (authCfg?.allowedEmailDomains?.length) {
           setAllowedDomains(authCfg.allowedEmailDomains);
         }
@@ -97,12 +103,25 @@ export default function ClassManagement() {
     setModalError('');
   };
 
-  const openAssignModal = (c) => {
+  const openAssignModal = async (c) => {
     setSelectedClass(c);
-    setSelectedTeacherId(teachers[0]?.id || '');
     setIsAssignModalOpen(true);
     setErrorMessage('');
     setModalError('');
+    try {
+      const latestTeachers = await authService.getTeachers();
+      setTeachers(latestTeachers || []);
+      setSelectedTeacherId(latestTeachers?.[0]?.id || '');
+    } catch {
+      setSelectedTeacherId(teachers[0]?.id || '');
+    }
+  };
+
+  const openAssignClassToTeacherModal = (teacher) => {
+    setSelectedTeacherObj(teacher);
+    setSelectedClassForTeacherId(classes[0]?.id || '');
+    setModalError('');
+    setIsAssignClassToTeacherOpen(true);
   };
 
   const openTeacherModal = () => {
@@ -190,7 +209,11 @@ export default function ClassManagement() {
 
   const handleAssignTeacher = async (e) => {
     e.preventDefault();
-    if (!selectedTeacherId) return;
+    setModalError('');
+    if (!selectedTeacherId) {
+      setModalError('Please choose a teacher.');
+      return;
+    }
     try {
       await classService.assignTeacher({
         teacherId: Number(selectedTeacherId),
@@ -202,7 +225,60 @@ export default function ClassManagement() {
       await loadData();
       setTimeout(() => setSuccessMessage(''), 3000);
     } catch (err) {
-      setErrorMessage(err.message || 'Failed to assign teacher');
+      setModalError(err.message || 'Failed to assign teacher');
+    }
+  };
+
+  const handleAssignClassToTeacher = async (e) => {
+    e.preventDefault();
+    setModalError('');
+    if (!selectedTeacherObj || !selectedClassForTeacherId) {
+      setModalError('Please choose a class.');
+      return;
+    }
+    const cls = classes.find((c) => Number(c.id) === Number(selectedClassForTeacherId));
+    try {
+      await classService.assignTeacher({
+        teacherId: Number(selectedTeacherObj.id),
+        classId: Number(selectedClassForTeacherId),
+        academicYear: cls?.academicYear || '2026-2027',
+      });
+      setSuccessMessage(`${selectedTeacherObj.name} assigned to ${cls?.className} - Section ${cls?.section}.`);
+      setIsAssignClassToTeacherOpen(false);
+      await loadData();
+      setTimeout(() => setSuccessMessage(''), 3000);
+    } catch (err) {
+      setModalError(err.message || 'Failed to assign class');
+    }
+  };
+
+  const handleRemoveTeacherAssignment = async (classId, teacherId, teacherName) => {
+    try {
+      await classService.removeTeacherAssignment(classId, teacherId);
+      setSuccessMessage(`Removed ${teacherName} from class assignment.`);
+      if (selectedClass && Number(selectedClass.id) === Number(classId)) {
+        setSelectedClass((prev) => ({
+          ...prev,
+          assignedTeachers: (prev?.assignedTeachers || []).filter((t) => Number(t.id) !== Number(teacherId)),
+        }));
+      }
+      await loadData();
+      setTimeout(() => setSuccessMessage(''), 3000);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to remove teacher assignment');
+    }
+  };
+
+  const handleToggleTeacherActive = async (teacher) => {
+    try {
+      await authService.toggleUserActive(teacher.id);
+      setSuccessMessage(
+        `${teacher.name} account ${teacher.active ? 'deactivated' : 'activated'}.`
+      );
+      await loadData();
+      setTimeout(() => setSuccessMessage(''), 3000);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to update teacher status');
     }
   };
 
@@ -306,13 +382,23 @@ export default function ClassManagement() {
                     </td>
                     <td className="px-5 py-3.5">
                       {c.assignedTeachers && c.assignedTeachers.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1.5">
                           {c.assignedTeachers.map((t) => (
                             <span
                               key={t.id}
-                              className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[11px] font-medium"
+                              className="inline-flex items-center gap-1 bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[11px] font-medium"
                             >
-                              {t.name}
+                              <span>{t.name}</span>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveTeacherAssignment(c.id, t.id, t.name)}
+                                  className="text-slate-400 hover:text-red-600"
+                                  title={`Unassign ${t.name}`}
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
                             </span>
                           ))}
                         </div>
@@ -364,6 +450,119 @@ export default function ClassManagement() {
           </table>
         </div>
       </div>
+
+      {/* Registered Teachers & Assignments Section (Principal/Admin) */}
+      {isAdmin && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Registered Teachers &amp; Class Assignments</h3>
+              <p className="text-[11px] text-slate-500">
+                Teachers can access and mark attendance only for the classes assigned to them below
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-slate-600">
+              Total Teachers: {allTeacherUsers.length}
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50/70 text-slate-600 uppercase text-[11px] font-semibold border-b border-slate-200">
+                <tr>
+                  <th className="px-5 py-3">Teacher Name</th>
+                  <th className="px-5 py-3">Username</th>
+                  <th className="px-5 py-3">Email &amp; Mobile</th>
+                  <th className="px-5 py-3">Assigned Classes</th>
+                  <th className="px-5 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {allTeacherUsers.length > 0 ? (
+                  allTeacherUsers.map((teacher) => {
+                    const assignedToThisTeacher = classes.filter((c) =>
+                      (c.assignedTeachers || []).some((at) => Number(at.id) === Number(teacher.id))
+                    );
+                    return (
+                      <tr key={teacher.id} className="hover:bg-slate-50 transition">
+                        <td className="px-5 py-3.5 font-bold text-slate-900">{teacher.name}</td>
+                        <td className="px-5 py-3.5 font-mono text-slate-700">{teacher.username}</td>
+                        <td className="px-5 py-3.5 text-slate-600">
+                          <div>{teacher.email}</div>
+                          <div className="text-[11px] text-slate-400">{teacher.phoneNumber || '-'}</div>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          {assignedToThisTeacher.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {assignedToThisTeacher.map((c) => (
+                                <span
+                                  key={c.id}
+                                  className="inline-flex items-center gap-1 bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-[11px] font-semibold"
+                                >
+                                  <span>{c.className} - {c.section}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveTeacherAssignment(c.id, teacher.id, teacher.name)}
+                                    className="text-blue-400 hover:text-red-600"
+                                    title={`Remove from ${c.className} - ${c.section}`}
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[11px] font-medium">
+                              No classes assigned
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                              teacher.active
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {teacher.active ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openAssignClassToTeacherModal(teacher)}
+                              disabled={!teacher.active || classes.length === 0}
+                              className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded font-semibold text-[11px] transition disabled:opacity-40"
+                            >
+                              Assign Class
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleTeacherActive(teacher)}
+                              className="px-2.5 py-1 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded font-semibold text-[11px] transition"
+                            >
+                              {teacher.active ? 'Deactivate' : 'Activate'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={6} className="px-5 py-6 text-center text-slate-400">
+                      No teachers registered yet. Click "Add Teacher" above to create one.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Class Modal */}
       {isModalOpen && (
@@ -448,6 +647,37 @@ export default function ClassManagement() {
               Select a registered teacher account to manage attendance for this class.
             </p>
 
+            {modalError && (
+              <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            {selectedClass?.assignedTeachers?.length > 0 && (
+              <div className="mb-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                <div className="font-semibold text-slate-700 mb-1.5">Currently Assigned:</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedClass.assignedTeachers.map((t) => (
+                    <span
+                      key={t.id}
+                      className="inline-flex items-center gap-1 bg-white border border-slate-200 text-slate-800 px-2 py-0.5 rounded font-medium"
+                    >
+                      <span>{t.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveTeacherAssignment(selectedClass.id, t.id, t.name)}
+                        className="text-slate-400 hover:text-red-600"
+                        title={`Remove ${t.name}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <form onSubmit={handleAssignTeacher} className="space-y-4 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Select Teacher</label>
@@ -479,6 +709,62 @@ export default function ClassManagement() {
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
                 >
                   Assign Teacher
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Assign Class to Teacher Modal */}
+      {isAssignClassToTeacherOpen && selectedTeacherObj && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border border-slate-200">
+            <h3 className="text-base font-bold text-slate-900 mb-1">
+              Assign Class to {selectedTeacherObj.name}
+            </h3>
+            <p className="text-xs text-slate-500 mb-4">
+              Choose a class that {selectedTeacherObj.name} ({selectedTeacherObj.username}) can access and manage.
+            </p>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleAssignClassToTeacher} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Select Class</label>
+                <select
+                  value={selectedClassForTeacherId}
+                  onChange={(e) => setSelectedClassForTeacherId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  required
+                >
+                  <option value="">-- Choose Class --</option>
+                  {classes.filter((c) => c.active).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.className} - Section {c.section} ({c.academicYear})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAssignClassToTeacherOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
+                >
+                  Assign Class
                 </button>
               </div>
             </form>

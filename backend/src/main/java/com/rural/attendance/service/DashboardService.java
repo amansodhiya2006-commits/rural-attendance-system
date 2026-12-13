@@ -3,12 +3,15 @@ package com.rural.attendance.service;
 import com.rural.attendance.dto.DashboardStatsDto;
 import com.rural.attendance.dto.SessionDto;
 import com.rural.attendance.entity.AttendanceSession;
+import com.rural.attendance.entity.ClassEntity;
+import com.rural.attendance.entity.User;
 import com.rural.attendance.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -36,26 +39,68 @@ public class DashboardService {
     }
 
     @Transactional(readOnly = true)
-    public DashboardStatsDto getDashboardStats() {
+    public DashboardStatsDto getDashboardStats(User currentUser) {
         LocalDate today = LocalDate.now();
+        boolean isAdmin = currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole());
 
-        long totalStudents = studentRepository.count();
-        long totalClasses = classRepository.findByActive(true).size();
-        long totalTeachers = userRepository.findByRoleAndActive("ROLE_TEACHER", true).size();
-        long todaySessions = sessionRepository.countByAttendanceDate(today);
+        long totalStudents;
+        long totalClasses;
+        long totalTeachers;
+        long todaySessions;
+        long presentCount;
+        long absentCount;
+        long leaveCount;
+        List<SessionDto> recentDtos;
 
-        long presentCount = recordRepository.countTodayByStatus(today, "PRESENT");
-        long absentCount = recordRepository.countTodayByStatus(today, "ABSENT");
-        long leaveCount = recordRepository.countTodayByStatus(today, "LEAVE");
+        if (isAdmin) {
+            totalStudents = studentRepository.count();
+            totalClasses = classRepository.findByActive(true).size();
+            totalTeachers = userRepository.findByRoleAndActive("ROLE_TEACHER", true).size();
+            todaySessions = sessionRepository.countByAttendanceDate(today);
+
+            presentCount = recordRepository.countTodayByStatus(today, "PRESENT");
+            absentCount = recordRepository.countTodayByStatus(today, "ABSENT");
+            leaveCount = recordRepository.countTodayByStatus(today, "LEAVE");
+
+            recentDtos = sessionRepository.findAllRecentSessions().stream()
+                    .limit(5)
+                    .map(attendanceService::toSessionDto)
+                    .collect(Collectors.toList());
+        } else {
+            List<ClassEntity> assignedClasses = classRepository.findClassesAssignedToTeacher(currentUser.getId());
+            Set<Long> assignedIds = assignedClasses.stream()
+                    .map(ClassEntity::getId)
+                    .collect(Collectors.toSet());
+
+            totalClasses = assignedClasses.size();
+            totalStudents = assignedClasses.stream()
+                    .mapToLong(c -> studentRepository.countBySchoolClassIdAndActive(c.getId(), true))
+                    .sum();
+            totalTeachers = 1;
+
+            todaySessions = sessionRepository.findByAttendanceDate(today).stream()
+                    .filter(s -> assignedIds.contains(s.getSchoolClass().getId()))
+                    .count();
+
+            presentCount = assignedIds.stream()
+                    .mapToLong(cid -> recordRepository.countTodayByClassAndStatus(cid, today, "PRESENT"))
+                    .sum();
+            absentCount = assignedIds.stream()
+                    .mapToLong(cid -> recordRepository.countTodayByClassAndStatus(cid, today, "ABSENT"))
+                    .sum();
+            leaveCount = assignedIds.stream()
+                    .mapToLong(cid -> recordRepository.countTodayByClassAndStatus(cid, today, "LEAVE"))
+                    .sum();
+
+            recentDtos = sessionRepository.findAllRecentSessions().stream()
+                    .filter(s -> assignedIds.contains(s.getSchoolClass().getId()))
+                    .limit(5)
+                    .map(attendanceService::toSessionDto)
+                    .collect(Collectors.toList());
+        }
+
         long totalMarked = presentCount + absentCount + leaveCount;
-
         double percentage = totalMarked > 0 ? ((double) presentCount / totalMarked * 100.0) : 0.0;
-
-        List<AttendanceSession> recent = sessionRepository.findAllRecentSessions();
-        List<SessionDto> recentDtos = recent.stream()
-                .limit(5)
-                .map(attendanceService::toSessionDto)
-                .collect(Collectors.toList());
 
         DashboardStatsDto stats = new DashboardStatsDto();
         stats.setTodayDate(today);

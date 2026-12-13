@@ -255,4 +255,177 @@ class AttendanceSyncAndReportTests {
                 .andExpect(jsonPath("$.data.acknowledgedCount").value(1))
                 .andExpect(jsonPath("$.data.conflictCount").value(0));
     }
+
+    @Test
+    void dailyReport_shouldFilterBySpecificPeriodSlot() throws Exception {
+        String teacher1Token = loginAs("teacher1", "teacher123");
+        long activeStudentId = getFirstActiveStudentIdForClass(teacher1Token, 1L);
+        String testDate = LocalDate.now().plusDays(25).toString();
+
+        String dailySubmit = """
+                {
+                  "clientSessionId": "TEST-DAILY-%s",
+                  "classId": 1,
+                  "attendanceDate": "%s",
+                  "period": "DAILY",
+                  "sessionName": "Morning Full Day",
+                  "items": [
+                    {
+                      "studentId": %d,
+                      "status": "PRESENT",
+                      "markingMethod": "MANUAL",
+                      "clientOperationId": "OP-DAILY-%s"
+                    }
+                  ]
+                }
+                """.formatted(UUID.randomUUID(), testDate, activeStudentId, UUID.randomUUID());
+
+        String afternoonSubmit = """
+                {
+                  "clientSessionId": "TEST-AFT-%s",
+                  "classId": 1,
+                  "attendanceDate": "%s",
+                  "period": "AFTERNOON",
+                  "sessionName": "Afternoon Lab Session",
+                  "items": [
+                    {
+                      "studentId": %d,
+                      "status": "LEAVE",
+                      "markingMethod": "MANUAL",
+                      "clientOperationId": "OP-AFT-%s"
+                    }
+                  ]
+                }
+                """.formatted(UUID.randomUUID(), testDate, activeStudentId, UUID.randomUUID());
+
+        mockMvc.perform(post("/attendance/submit")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dailySubmit))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/attendance/submit")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(afternoonSubmit))
+                .andExpect(status().isOk());
+
+        // Fetch AFTERNOON slot specifically
+        MvcResult afternoonReportRes = mockMvc.perform(get("/reports/daily?classId=1&date=" + testDate + "&period=AFTERNOON")
+                        .header("Authorization", "Bearer " + teacher1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.period").value("AFTERNOON"))
+                .andExpect(jsonPath("$.data.sessionName").value("Afternoon Lab Session"))
+                .andExpect(jsonPath("$.data.availableSessions.length()").value(2))
+                .andReturn();
+
+        JsonNode aftData = objectMapper.readTree(afternoonReportRes.getResponse().getContentAsString()).path("data");
+        long aftRecordId = -1;
+        String aftStatus = "";
+        for (JsonNode rec : aftData.path("records")) {
+            if (rec.path("studentId").asLong() == activeStudentId) {
+                aftRecordId = rec.path("recordId").asLong();
+                aftStatus = rec.path("status").asText();
+                break;
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(aftRecordId > 0);
+        org.junit.jupiter.api.Assertions.assertEquals("LEAVE", aftStatus);
+    }
+
+    @Test
+    void teacherRegistration_loginAndStrictClassIsolation() throws Exception {
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 6);
+        String username = "new_teacher_" + uniqueSuffix;
+        String email = "newteacher." + uniqueSuffix + "@ruraledu.in";
+        String phone = "98765" + String.format("%05d", Math.abs(uniqueSuffix.hashCode()) % 100000);
+        String password = "TeachPass@123";
+
+        String regJson = """
+                {
+                  "name": "Priya Patel",
+                  "username": "%s",
+                  "email": "%s",
+                  "phoneNumber": "%s",
+                  "password": "%s"
+                }
+                """.formatted(username, email, phone, password);
+
+        // 1. Self-register teacher (public endpoint, always creates ROLE_TEACHER)
+        MvcResult regRes = mockMvc.perform(post("/auth/register-teacher")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(regJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value("ROLE_TEACHER"))
+                .andExpect(jsonPath("$.data.token", notNullValue()))
+                .andReturn();
+
+        long newTeacherId = objectMapper.readTree(regRes.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        // 2. Teacher can immediately log in using username, email, or mobile + password
+        String teacherToken = loginAs(username, password);
+        loginAs(email, password);
+        loginAs(phone, password);
+
+        // 3. Unassigned teacher sees 0 classes, 0 students, and gets 403 on Class 1 & Class 2
+        mockMvc.perform(get("/classes")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        mockMvc.perform(get("/students")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+
+        mockMvc.perform(get("/classes/1")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/students/class/1")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/dashboard/stats")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalClasses").value(0))
+                .andExpect(jsonPath("$.data.totalStudents").value(0));
+
+        // 4. Principal (ROLE_ADMIN) assigns Class 1 to the newly registered teacher
+        String adminToken = loginAs("admin", "admin123");
+        String assignJson = """
+                {
+                  "teacherId": %d,
+                  "classId": 1,
+                  "academicYear": "2026-2027"
+                }
+                """.formatted(newTeacherId);
+
+        mockMvc.perform(post("/classes/assign-teacher")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(assignJson))
+                .andExpect(status().isOk());
+
+        // 5. Now teacher can access Class 1 & its students, but is STILL blocked from Class 2
+        mockMvc.perform(get("/classes")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].id").value(1));
+
+        mockMvc.perform(get("/students/class/1")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/classes/2")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/students/class/2")
+                        .header("Authorization", "Bearer " + teacherToken))
+                .andExpect(status().isForbidden());
+    }
 }

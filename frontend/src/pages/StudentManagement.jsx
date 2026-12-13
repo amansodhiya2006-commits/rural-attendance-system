@@ -59,9 +59,14 @@ export default function StudentManagement() {
 
   const loadData = async () => {
     setIsLoading(true);
+    setErrorMessage('');
     try {
-      const cls = await classService.getAllClasses(true);
+      const cls = await classService.getAssignedClasses();
       setClasses(cls || []);
+      if (!isAdmin && (!cls || cls.length === 0)) {
+        setStudents([]);
+        return;
+      }
       const std = await studentService.getStudents(selectedClassId || null, searchQuery);
       setStudents(std || []);
     } catch (err) {
@@ -258,6 +263,18 @@ export default function StudentManagement() {
         </div>
       )}
 
+      {!isLoading && !isAdmin && classes.length === 0 && (
+        <div className="p-4 bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-xl flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">No classes assigned to your account yet</p>
+            <p className="mt-0.5 text-amber-800">
+              You can only view students and take attendance for classes assigned to you. Ask your Principal / Administrator to assign a class in Class Management.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3">
         <div className="sm:w-64">
@@ -266,7 +283,7 @@ export default function StudentManagement() {
             onChange={(e) => setSelectedClassId(e.target.value)}
             className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
           >
-            <option value="">All Classes</option>
+            <option value="">{isAdmin ? 'All Classes' : 'All Assigned Classes'}</option>
             {classes.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.className} - Section {c.section}

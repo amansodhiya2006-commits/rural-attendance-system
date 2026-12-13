@@ -19,6 +19,16 @@ import { exportDailyReportToPdf, exportMonthlyReportToPdf } from '../utils/expor
 import { exportDailyReportToExcel, exportMonthlyReportToExcel } from '../utils/exportExcel';
 import StatusBadge from '../components/common/StatusBadge';
 
+const PERIOD_LABELS = {
+  DAILY: 'Daily Session (Full Day)',
+  MORNING: 'Morning Session',
+  AFTERNOON: 'Afternoon Session',
+  PERIOD_1: 'Period 1',
+  PERIOD_2: 'Period 2',
+};
+
+const STANDARD_PERIODS = ['DAILY', 'MORNING', 'AFTERNOON', 'PERIOD_1', 'PERIOD_2'];
+
 export default function Reports() {
   const [reportType, setReportType] = useState('DAILY'); // 'DAILY' or 'MONTHLY'
   const [classes, setClasses] = useState([]);
@@ -28,6 +38,7 @@ export default function Reports() {
   const [dailyDate, setDailyDate] = useState(
     () => new Date().toISOString().split('T')[0]
   );
+  const [dailyPeriod, setDailyPeriod] = useState('');
 
   // Monthly Filters
   const currentDate = new Date();
@@ -62,7 +73,7 @@ export default function Reports() {
     setErrorMessage('');
     try {
       if (reportType === 'DAILY') {
-        const data = await reportService.getDailyReport(selectedClassId, dailyDate);
+        const data = await reportService.getDailyReport(selectedClassId, dailyDate, dailyPeriod);
         setDailyReport(data);
       } else {
         const data = await reportService.getMonthlyReport(
@@ -82,7 +93,7 @@ export default function Reports() {
 
   useEffect(() => {
     generateReport();
-  }, [reportType, selectedClassId, dailyDate, selectedYear, selectedMonth, threshold]);
+  }, [reportType, selectedClassId, dailyDate, dailyPeriod, selectedYear, selectedMonth, threshold]);
 
   const handleExportPdf = () => {
     if (reportType === 'DAILY' && dailyReport) {
@@ -153,15 +164,43 @@ export default function Reports() {
         </div>
 
         {reportType === 'DAILY' ? (
-          <div>
-            <label className="block text-slate-500 font-semibold mb-1">Date</label>
-            <input
-              type="date"
-              value={dailyDate}
-              onChange={(e) => setDailyDate(e.target.value)}
-              className="px-3 py-1 rounded-lg border border-slate-300 font-semibold text-slate-800"
-            />
-          </div>
+          <>
+            <div>
+              <label className="block text-slate-500 font-semibold mb-1">Date</label>
+              <input
+                type="date"
+                value={dailyDate}
+                onChange={(e) => setDailyDate(e.target.value)}
+                className="px-3 py-1 rounded-lg border border-slate-300 font-semibold text-slate-800"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-500 font-semibold mb-1">Period / Slot</label>
+              <select
+                value={dailyPeriod}
+                onChange={(e) => setDailyPeriod(e.target.value)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-800"
+              >
+                <option value="">
+                  Auto (First Recorded{dailyReport?.period ? `: ${PERIOD_LABELS[dailyReport.period] || dailyReport.period}` : ''})
+                </option>
+                {Array.from(
+                  new Set([
+                    ...STANDARD_PERIODS,
+                    ...(dailyReport?.availableSessions || []).map((s) => s.period).filter(Boolean),
+                  ])
+                ).map((p) => {
+                  const recorded = (dailyReport?.availableSessions || []).find((s) => s.period === p);
+                  return (
+                    <option key={p} value={p}>
+                      {PERIOD_LABELS[p] || p}{recorded ? ' ✓ (Recorded)' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          </>
         ) : (
           <>
             <div>

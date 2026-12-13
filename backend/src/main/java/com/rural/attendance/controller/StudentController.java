@@ -3,6 +3,8 @@ package com.rural.attendance.controller;
 import com.rural.attendance.dto.ApiResponse;
 import com.rural.attendance.dto.CreateStudentRequest;
 import com.rural.attendance.dto.StudentDto;
+import com.rural.attendance.entity.User;
+import com.rural.attendance.service.AuthService;
 import com.rural.attendance.service.StudentService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -16,9 +18,11 @@ import java.util.List;
 public class StudentController {
 
     private final StudentService studentService;
+    private final AuthService authService;
 
-    public StudentController(StudentService studentService) {
+    public StudentController(StudentService studentService, AuthService authService) {
         this.studentService = studentService;
+        this.authService = authService;
     }
 
     @GetMapping
@@ -26,7 +30,8 @@ public class StudentController {
             @RequestParam(required = false) Long classId,
             @RequestParam(required = false) String query,
             @RequestParam(required = false) Boolean activeOnly) {
-        List<StudentDto> students = studentService.searchStudents(classId, query, activeOnly);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        List<StudentDto> students = studentService.searchStudents(classId, query, activeOnly, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(students));
     }
 
@@ -34,19 +39,22 @@ public class StudentController {
     public ResponseEntity<ApiResponse<List<StudentDto>>> getStudentsByClass(
             @PathVariable Long classId,
             @RequestParam(required = false, defaultValue = "true") Boolean activeOnly) {
-        List<StudentDto> students = studentService.getStudentsByClass(classId, activeOnly);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        List<StudentDto> students = studentService.getStudentsByClass(classId, activeOnly, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(students));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<StudentDto>> getStudentById(@PathVariable Long id) {
-        StudentDto student = studentService.getStudentById(id);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        StudentDto student = studentService.getStudentById(id, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(student));
     }
 
     @GetMapping("/qr/{qrCodeUuid}")
     public ResponseEntity<ApiResponse<StudentDto>> getStudentByQr(@PathVariable String qrCodeUuid) {
-        StudentDto student = studentService.getStudentByQrUuid(qrCodeUuid);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        StudentDto student = studentService.getStudentByQrUuid(qrCodeUuid, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(student));
     }
 

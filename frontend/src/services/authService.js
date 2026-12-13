@@ -1,10 +1,15 @@
 import api from './api';
+import { clearAuthorizedCaches } from '../offline/offlineStorage';
 
 const TOKEN_KEY = 'rural_auth_token';
 const USER_KEY = 'rural_auth_user';
 
-function persistSession(authData) {
+async function persistSession(authData) {
   if (authData && authData.token) {
+    const previous = authService.getCurrentUser();
+    if (previous && Number(previous.id) !== Number(authData.id)) {
+      await clearAuthorizedCaches().catch(() => {});
+    }
     localStorage.setItem(TOKEN_KEY, authData.token);
     localStorage.setItem(USER_KEY, JSON.stringify(authData));
   }
@@ -19,7 +24,16 @@ export const authService = {
   async login(username, password) {
     const res = await api.post('/auth/login', { username, password });
     if (res.success && res.data) {
-      persistSession(res.data);
+      await persistSession(res.data);
+    }
+    return res.data;
+  },
+
+  async registerTeacher(data) {
+    const res = await api.post('/auth/register-teacher', data);
+    if (res.success && res.data) {
+      await clearAuthorizedCaches().catch(() => {});
+      await persistSession(res.data);
     }
     return res.data;
   },
@@ -32,7 +46,7 @@ export const authService = {
   async verifyMobileOtp(phoneNumber, otp) {
     const res = await api.post('/auth/mobile/verify-otp', { phoneNumber, otp });
     if (res.success && res.data) {
-      persistSession(res.data);
+      await persistSession(res.data);
     }
     return res.data;
   },
@@ -40,7 +54,7 @@ export const authService = {
   async loginWithGoogle(idToken) {
     const res = await api.post('/auth/google', { idToken });
     if (res.success && res.data) {
-      persistSession(res.data);
+      await persistSession(res.data);
     }
     return res.data;
   },
@@ -48,7 +62,7 @@ export const authService = {
   async refreshSession() {
     const res = await api.post('/auth/refresh');
     if (res.success && res.data) {
-      persistSession(res.data);
+      await persistSession(res.data);
     }
     return res.data;
   },
@@ -72,6 +86,7 @@ export const authService = {
   logout() {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    clearAuthorizedCaches().catch(() => {});
   },
 
   async getProfile() {

@@ -23,8 +23,9 @@ public class CustomUserDetailsService implements UserDetailsService {
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String usernameOrEmail) throws UsernameNotFoundException {
-        User user = userRepository.findByUsernameOrEmail(usernameOrEmail, usernameOrEmail)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found with username or email: " + usernameOrEmail));
+        String trimmed = usernameOrEmail != null ? usernameOrEmail.trim() : "";
+        User user = userRepository.findByUsernameOrEmail(trimmed, trimmed.toLowerCase())
+                .orElseThrow(() -> new UsernameNotFoundException("User not found with username or email: " + trimmed));
 
         if (!Boolean.TRUE.equals(user.getActive())) {
             throw new UsernameNotFoundException("User account is deactivated: " + usernameOrEmail);

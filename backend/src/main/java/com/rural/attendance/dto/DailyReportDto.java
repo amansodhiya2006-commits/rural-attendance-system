@@ -6,6 +6,8 @@ import java.util.List;
 public class DailyReportDto {
     private LocalDate reportDate;
     private Long sessionId;
+    private String period;
+    private String sessionName;
     private Long classId;
     private String className;
     private String section;
@@ -14,6 +16,7 @@ public class DailyReportDto {
     private long absentCount;
     private long leaveCount;
     private double attendancePercentage;
+    private List<SessionOptionDto> availableSessions;
     private List<StudentDailyRecordDto> records;
 
     public DailyReportDto() {}
@@ -23,6 +26,12 @@ public class DailyReportDto {
 
     public Long getSessionId() { return sessionId; }
     public void setSessionId(Long sessionId) { this.sessionId = sessionId; }
+
+    public String getPeriod() { return period; }
+    public void setPeriod(String period) { this.period = period; }
+
+    public String getSessionName() { return sessionName; }
+    public void setSessionName(String sessionName) { this.sessionName = sessionName; }
 
     public Long getClassId() { return classId; }
     public void setClassId(Long classId) { this.classId = classId; }
@@ -48,8 +57,39 @@ public class DailyReportDto {
     public double getAttendancePercentage() { return attendancePercentage; }
     public void setAttendancePercentage(double attendancePercentage) { this.attendancePercentage = attendancePercentage; }
 
+    public List<SessionOptionDto> getAvailableSessions() { return availableSessions; }
+    public void setAvailableSessions(List<SessionOptionDto> availableSessions) { this.availableSessions = availableSessions; }
+
     public List<StudentDailyRecordDto> getRecords() { return records; }
     public void setRecords(List<StudentDailyRecordDto> records) { this.records = records; }
+
+    public static class SessionOptionDto {
+        private Long sessionId;
+        private String period;
+        private String sessionName;
+        private String status;
+
+        public SessionOptionDto() {}
+
+        public SessionOptionDto(Long sessionId, String period, String sessionName, String status) {
+            this.sessionId = sessionId;
+            this.period = period;
+            this.sessionName = sessionName;
+            this.status = status;
+        }
+
+        public Long getSessionId() { return sessionId; }
+        public void setSessionId(Long sessionId) { this.sessionId = sessionId; }
+
+        public String getPeriod() { return period; }
+        public void setPeriod(String period) { this.period = period; }
+
+        public String getSessionName() { return sessionName; }
+        public void setSessionName(String sessionName) { this.sessionName = sessionName; }
+
+        public String getStatus() { return status; }
+        public void setStatus(String status) { this.status = status; }
+    }
 
     public static class StudentDailyRecordDto {
         private Long recordId;

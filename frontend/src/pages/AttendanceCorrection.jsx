@@ -12,6 +12,16 @@ import { attendanceService } from '../services/attendanceService';
 import { useAuth } from '../hooks/useAuth';
 import StatusBadge from '../components/common/StatusBadge';
 
+const PERIOD_LABELS = {
+  DAILY: 'Daily Session (Full Day)',
+  MORNING: 'Morning Session',
+  AFTERNOON: 'Afternoon Session',
+  PERIOD_1: 'Period 1',
+  PERIOD_2: 'Period 2',
+};
+
+const STANDARD_PERIODS = ['DAILY', 'MORNING', 'AFTERNOON', 'PERIOD_1', 'PERIOD_2'];
+
 export default function AttendanceCorrection() {
   const { user } = useAuth();
   const [classes, setClasses] = useState([]);
@@ -19,6 +29,7 @@ export default function AttendanceCorrection() {
   const [selectedDate, setSelectedDate] = useState(
     () => new Date().toISOString().split('T')[0]
   );
+  const [selectedPeriod, setSelectedPeriod] = useState('');
 
   const [dailyReport, setDailyReport] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -53,12 +64,12 @@ export default function AttendanceCorrection() {
     initClasses();
   }, []);
 
-  const fetchRecords = async () => {
+  const fetchRecords = async (periodOverride = selectedPeriod) => {
     if (!selectedClassId) return;
     setIsLoading(true);
     setErrorMessage('');
     try {
-      const data = await reportService.getDailyReport(selectedClassId, selectedDate);
+      const data = await reportService.getDailyReport(selectedClassId, selectedDate, periodOverride);
       setDailyReport(data);
     } catch (err) {
       setErrorMessage(err.message || 'Failed to load attendance records for selected date');
@@ -69,8 +80,8 @@ export default function AttendanceCorrection() {
   };
 
   useEffect(() => {
-    fetchRecords();
-  }, [selectedClassId, selectedDate]);
+    fetchRecords(selectedPeriod);
+  }, [selectedClassId, selectedDate, selectedPeriod]);
 
   const openCorrectionModal = (record) => {
     setSelectedRecord(record);
@@ -185,15 +196,69 @@ export default function AttendanceCorrection() {
           />
         </div>
 
+        <div className="w-full sm:w-auto flex-1">
+          <label className="block text-slate-500 font-semibold mb-1">Period / Session Slot</label>
+          <select
+            value={selectedPeriod}
+            onChange={(e) => setSelectedPeriod(e.target.value)}
+            className="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-slate-800"
+          >
+            <option value="">
+              Auto (First Recorded{dailyReport?.period ? `: ${PERIOD_LABELS[dailyReport.period] || dailyReport.period}` : ''})
+            </option>
+            {Array.from(
+              new Set([
+                ...STANDARD_PERIODS,
+                ...(dailyReport?.availableSessions || []).map((s) => s.period).filter(Boolean),
+              ])
+            ).map((p) => {
+              const recorded = (dailyReport?.availableSessions || []).find((s) => s.period === p);
+              const label = PERIOD_LABELS[p] || p;
+              return (
+                <option key={p} value={p}>
+                  {label}{recorded ? ' ✓ (Recorded)' : ''}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
         <div className="self-end pt-2 sm:pt-0">
           <button
-            onClick={fetchRecords}
+            onClick={() => fetchRecords(selectedPeriod)}
             className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-lg shadow-sm"
           >
             Refresh
           </button>
         </div>
       </div>
+
+      {/* Quick Session Switcher when sessions exist on this date */}
+      {dailyReport?.availableSessions && dailyReport.availableSessions.length > 0 && (
+        <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-blue-900">
+            Recorded sessions on {selectedDate}:
+          </span>
+          {dailyReport.availableSessions.map((sess) => {
+            const isActive = Number(dailyReport.sessionId) === Number(sess.sessionId);
+            return (
+              <button
+                key={sess.sessionId}
+                type="button"
+                onClick={() => setSelectedPeriod(sess.period)}
+                className={`px-3 py-1 rounded-lg font-semibold border transition ${
+                  isActive
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                    : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-100'
+                }`}
+              >
+                {PERIOD_LABELS[sess.period] || sess.period}
+                {sess.sessionName ? ` — ${sess.sessionName}` : ''}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Messages */}
       {successMessage && (
@@ -212,10 +277,18 @@ export default function AttendanceCorrection() {
 
       {/* Records Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-          <span className="text-xs font-bold text-slate-800">
-            Attendance Roster for {selectedDate}
-          </span>
+        <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-800">
+              Attendance Roster for {selectedDate}
+            </span>
+            {dailyReport?.period && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-800 border border-blue-200">
+                {PERIOD_LABELS[dailyReport.period] || dailyReport.period}
+                {dailyReport.sessionId ? ` (#${dailyReport.sessionId})` : ' (No session recorded)'}
+              </span>
+            )}
+          </div>
           {dailyReport && (
             <span className="text-xs font-semibold text-slate-600">
               Present: {dailyReport.presentCount} • Absent: {dailyReport.absentCount} • Leave: {dailyReport.leaveCount}
@@ -291,6 +364,14 @@ export default function AttendanceCorrection() {
             <p className="text-xs text-slate-500 mb-4">
               Student: <span className="font-bold text-slate-800">{selectedRecord.fullName}</span> (Adm:{' '}
               {selectedRecord.admissionNumber})
+              {dailyReport?.period && (
+                <>
+                  {' '}• Slot:{' '}
+                  <span className="font-semibold text-blue-700">
+                    {PERIOD_LABELS[dailyReport.period] || dailyReport.period}
+                  </span>
+                </>
+              )}
             </p>
 
             {modalError && (
