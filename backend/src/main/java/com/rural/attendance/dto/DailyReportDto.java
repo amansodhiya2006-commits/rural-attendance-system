@@ -5,6 +5,7 @@ import java.util.List;
 
 public class DailyReportDto {
     private LocalDate reportDate;
+    private Long sessionId;
     private Long classId;
     private String className;
     private String section;
@@ -19,6 +20,9 @@ public class DailyReportDto {
 
     public LocalDate getReportDate() { return reportDate; }
     public void setReportDate(LocalDate reportDate) { this.reportDate = reportDate; }
+
+    public Long getSessionId() { return sessionId; }
+    public void setSessionId(Long sessionId) { this.sessionId = sessionId; }
 
     public Long getClassId() { return classId; }
     public void setClassId(Long classId) { this.classId = classId; }
@@ -48,6 +52,9 @@ public class DailyReportDto {
     public void setRecords(List<StudentDailyRecordDto> records) { this.records = records; }
 
     public static class StudentDailyRecordDto {
+        private Long recordId;
+        private Long sessionId;
+        private String clientOperationId;
         private Long studentId;
         private String admissionNumber;
         private String fullName;
@@ -57,6 +64,15 @@ public class DailyReportDto {
         private String remarks;
 
         public StudentDailyRecordDto() {}
+
+        public Long getRecordId() { return recordId; }
+        public void setRecordId(Long recordId) { this.recordId = recordId; }
+
+        public Long getSessionId() { return sessionId; }
+        public void setSessionId(Long sessionId) { this.sessionId = sessionId; }
+
+        public String getClientOperationId() { return clientOperationId; }
+        public void setClientOperationId(String clientOperationId) { this.clientOperationId = clientOperationId; }
 
         public Long getStudentId() { return studentId; }
         public void setStudentId(Long studentId) { this.studentId = studentId; }

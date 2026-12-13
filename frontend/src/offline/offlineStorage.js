@@ -1,4 +1,4 @@
-import { getDb, getMeta, setMeta } from './db';
+import { getDb, setMeta } from './db';
 
 // Classes Cache
 export async function cacheClasses(classes) {
@@ -27,10 +27,31 @@ export async function cacheStudents(students) {
   await setMeta('students_cached_at', new Date().toISOString());
 }
 
+export async function getAllCachedStudents(query = '', activeOnly = null) {
+  const db = await getDb();
+  const all = await db.getAll('cached_students');
+  const q = (query || '').trim().toLowerCase();
+  return all.filter((s) => {
+    if (activeOnly === true && s.active === false) return false;
+    if (activeOnly === false && s.active !== false) return false;
+    if (q) {
+      const nameMatch = (s.fullName || '').toLowerCase().includes(q);
+      const admMatch = (s.admissionNumber || '').toLowerCase().includes(q);
+      return nameMatch || admMatch;
+    }
+    return true;
+  });
+}
+
 export async function getCachedStudentsByClass(classId) {
   const db = await getDb();
   const all = await db.getAll('cached_students');
   return all.filter((s) => Number(s.classId) === Number(classId) && s.active !== false);
+}
+
+export async function getCachedStudentById(studentId) {
+  const db = await getDb();
+  return db.get('cached_students', Number(studentId));
 }
 
 export async function findCachedStudentByQr(qrCodeUuid) {
@@ -39,12 +60,49 @@ export async function findCachedStudentByQr(qrCodeUuid) {
   return index.get(qrCodeUuid);
 }
 
-// Attendance Sessions & Records
+function generateId(prefix) {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+}
+
+// Save draft locally in IndexedDB WITHOUT queuing for server sync yet
+export async function saveLocalDraftSession(sessionData, recordsList) {
+  const db = await getDb();
+  const tx = db.transaction(['attendance_sessions', 'attendance_records'], 'readwrite');
+
+  const clientSessionId = sessionData.clientSessionId || generateId('LOCAL-SESS');
+  const now = new Date().toISOString();
+
+  await tx.objectStore('attendance_sessions').put({
+    ...sessionData,
+    clientSessionId,
+    status: 'DRAFT_LOCAL',
+    updatedAt: now,
+  });
+
+  for (const rec of recordsList) {
+    const clientOpId = rec.clientOperationId || generateId(`DRAFT-REC-${rec.studentId}`);
+    await tx.objectStore('attendance_records').put({
+      ...rec,
+      clientSessionId,
+      clientOperationId: clientOpId,
+      syncStatus: 'DRAFT',
+      updatedAt: now,
+    });
+  }
+
+  await tx.done;
+  return { clientSessionId, count: recordsList.length };
+}
+
+// Attendance Sessions & Records (Queued for Sync)
 export async function saveLocalAttendanceSession(sessionData, recordsList) {
   const db = await getDb();
   const tx = db.transaction(['attendance_sessions', 'attendance_records', 'pending_sync_queue'], 'readwrite');
 
-  const clientSessionId = sessionData.clientSessionId || `LOCAL-SESS-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+  const clientSessionId = sessionData.clientSessionId || generateId('LOCAL-SESS');
   const now = new Date().toISOString();
 
   const session = {
@@ -72,9 +130,8 @@ export async function saveLocalAttendanceSession(sessionData, recordsList) {
   };
   await tx.objectStore('pending_sync_queue').put(sessionQueueItem);
 
-  // Save records and queue them
   for (const rec of recordsList) {
-    const clientOpId = rec.clientOperationId || `LOCAL-REC-${Date.now()}-${rec.studentId}-${Math.random().toString(36).substring(2, 6)}`;
+    const clientOpId = rec.clientOperationId || generateId(`LOCAL-REC-${rec.studentId}`);
     const record = {
       ...rec,
       clientSessionId,
@@ -111,23 +168,37 @@ export async function getLocalSessionRecords(clientSessionId) {
   return all.filter((r) => r.clientSessionId === clientSessionId);
 }
 
+export async function getAllLocalSessions() {
+  const db = await getDb();
+  return db.getAll('attendance_sessions');
+}
+
+export async function getAllLocalRecords() {
+  const db = await getDb();
+  return db.getAll('attendance_records');
+}
+
 // Local Correction
 export async function saveLocalCorrection(record, newStatus, changeReason, currentUser) {
   const db = await getDb();
   const tx = db.transaction(['attendance_records', 'attendance_audit_logs', 'pending_sync_queue'], 'readwrite');
 
   const now = new Date().toISOString();
-  const clientCorrId = `LOCAL-CORR-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+  const clientCorrId = generateId('LOCAL-CORR');
+  const resolvedRecordId = record.recordId || record.id || null;
 
   const oldStatus = record.status;
-  record.status = newStatus;
-  record.syncStatus = 'WAITING';
-  record.updatedAt = now;
-  await tx.objectStore('attendance_records').put(record);
+  const updatedRecord = {
+    ...record,
+    clientOperationId: record.clientOperationId || generateId(`LOCAL-REC-${record.studentId}`),
+    status: newStatus,
+    syncStatus: 'WAITING',
+    updatedAt: now,
+  };
+  await tx.objectStore('attendance_records').put(updatedRecord);
 
-  // Save local audit log
   const auditLog = {
-    recordId: record.id,
+    recordId: resolvedRecordId,
     clientOperationId: clientCorrId,
     previousStatus: oldStatus,
     newStatus,
@@ -138,14 +209,13 @@ export async function saveLocalCorrection(record, newStatus, changeReason, curre
   };
   await tx.objectStore('attendance_audit_logs').put(auditLog);
 
-  // Queue correction for sync
   await tx.objectStore('pending_sync_queue').put({
     operationType: 'CORRECTION',
     clientOperationId: clientCorrId,
     data: {
       clientOperationId: clientCorrId,
-      recordId: record.id || null,
-      clientRecordOperationId: record.clientOperationId,
+      recordId: resolvedRecordId,
+      clientRecordOperationId: record.clientOperationId || null,
       newStatus,
       changeReason,
     },

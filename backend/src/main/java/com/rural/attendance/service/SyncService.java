@@ -3,8 +3,10 @@ package com.rural.attendance.service;
 import com.rural.attendance.dto.BatchSyncRequest;
 import com.rural.attendance.dto.BatchSyncResponse;
 import com.rural.attendance.entity.*;
+import com.rural.attendance.exception.BadRequestException;
 import com.rural.attendance.exception.ResourceNotFoundException;
 import com.rural.attendance.repository.*;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,25 +17,39 @@ import java.util.*;
 @Service
 public class SyncService {
 
+    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE");
+
     private final AttendanceSessionRepository sessionRepository;
     private final AttendanceRecordRepository recordRepository;
     private final AttendanceAuditLogRepository auditLogRepository;
     private final ClassRepository classRepository;
     private final StudentRepository studentRepository;
     private final SyncLogRepository syncLogRepository;
+    private final TeacherClassAssignmentRepository assignmentRepository;
 
     public SyncService(AttendanceSessionRepository sessionRepository,
                        AttendanceRecordRepository recordRepository,
                        AttendanceAuditLogRepository auditLogRepository,
                        ClassRepository classRepository,
                        StudentRepository studentRepository,
-                       SyncLogRepository syncLogRepository) {
+                       SyncLogRepository syncLogRepository,
+                       TeacherClassAssignmentRepository assignmentRepository) {
         this.sessionRepository = sessionRepository;
         this.recordRepository = recordRepository;
         this.auditLogRepository = auditLogRepository;
         this.classRepository = classRepository;
         this.studentRepository = studentRepository;
         this.syncLogRepository = syncLogRepository;
+        this.assignmentRepository = assignmentRepository;
+    }
+
+    private void verifyClassAccess(User currentUser, Long classId) {
+        if (currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole())) {
+            return;
+        }
+        if (!assignmentRepository.existsByTeacherIdAndSchoolClassId(currentUser.getId(), classId)) {
+            throw new AccessDeniedException("Teacher is not assigned to class ID: " + classId);
+        }
     }
 
     @Transactional
@@ -57,15 +73,17 @@ public class SyncService {
                         Optional<AttendanceSession> byClient = sessionRepository.findByClientSessionId(clientSessionId);
                         if (byClient.isPresent()) {
                             session = byClient.get();
+                            verifyClassAccess(currentUser, session.getSchoolClass().getId());
                         }
                     }
 
                     if (session == null) {
                         ClassEntity classEntity = classRepository.findById(sessionItem.getClassId())
                                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + sessionItem.getClassId()));
+                        verifyClassAccess(currentUser, classEntity.getId());
 
-                        LocalDate date = sessionItem.getAttendanceDate() != null 
-                                ? LocalDate.parse(sessionItem.getAttendanceDate()) 
+                        LocalDate date = sessionItem.getAttendanceDate() != null
+                                ? LocalDate.parse(sessionItem.getAttendanceDate())
                                 : LocalDate.now();
 
                         String period = sessionItem.getPeriod() != null ? sessionItem.getPeriod() : "DAILY";
@@ -115,20 +133,12 @@ public class SyncService {
                 totalProcessed++;
                 String clientOpId = recItem.getClientOperationId();
                 try {
-                    // Idempotency check: if this client operation ID was already stored, return acknowledged
-                    if (clientOpId != null) {
-                        Optional<AttendanceRecord> byOp = recordRepository.findByClientOperationId(clientOpId);
-                        if (byOp.isPresent()) {
-                            AttendanceRecord existingRec = byOp.get();
-                            ackCount++;
-                            response.getResults().add(new BatchSyncResponse.SyncResultItem(
-                                    clientOpId, "RECORD", "ACKNOWLEDGED", existingRec.getId(), "Already synchronized (idempotent)"
-                            ));
-                            continue;
-                        }
+                    String normalizedStatus = recItem.getStatus() != null ? recItem.getStatus().trim().toUpperCase() : "";
+                    if (!VALID_STATUSES.contains(normalizedStatus)) {
+                        throw new BadRequestException("Invalid attendance status: " + recItem.getStatus());
                     }
 
-                    // Resolve session
+                    // Resolve session first to check authorization even on idempotency
                     AttendanceSession session = null;
                     if (recItem.getSessionId() != null) {
                         session = sessionRepository.findById(recItem.getSessionId()).orElse(null);
@@ -140,25 +150,70 @@ public class SyncService {
                         }
                     }
 
+                    // Idempotency check unless forceOverride is explicitly requested for conflict resolution
+                    if (clientOpId != null && !Boolean.TRUE.equals(recItem.getForceOverride())) {
+                        Optional<AttendanceRecord> byOp = recordRepository.findByClientOperationId(clientOpId);
+                        if (byOp.isPresent()) {
+                            AttendanceRecord existingRec = byOp.get();
+                            verifyClassAccess(currentUser, existingRec.getSession().getSchoolClass().getId());
+                            ackCount++;
+                            response.getResults().add(new BatchSyncResponse.SyncResultItem(
+                                    clientOpId, "RECORD", "ACKNOWLEDGED", existingRec.getId(), "Already synchronized (idempotent)"
+                            ));
+                            continue;
+                        }
+                    }
+
                     if (session == null) {
                         throw new ResourceNotFoundException("Associated session not found for record");
                     }
+                    verifyClassAccess(currentUser, session.getSchoolClass().getId());
 
                     Student student = studentRepository.findById(recItem.getStudentId())
                             .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + recItem.getStudentId()));
+                    if (!student.getSchoolClass().getId().equals(session.getSchoolClass().getId())) {
+                        throw new BadRequestException("Student " + student.getFullName() + " does not belong to this class");
+                    }
 
-                    // Check for conflict: record exists for session + student with different status
+                    // Check for existing record in session + student
                     Optional<AttendanceRecord> existingForStudent = recordRepository.findBySessionIdAndStudentId(session.getId(), student.getId());
                     if (existingForStudent.isPresent()) {
                         AttendanceRecord serverRec = existingForStudent.get();
-                        if (!serverRec.getStatus().equalsIgnoreCase(recItem.getStatus())) {
+                        if (!serverRec.getStatus().equalsIgnoreCase(normalizedStatus)) {
+                            if (Boolean.TRUE.equals(recItem.getForceOverride())) {
+                                String oldStatus = serverRec.getStatus();
+                                serverRec.setStatus(normalizedStatus);
+                                serverRec.setMarkingMethod(recItem.getMarkingMethod() != null ? recItem.getMarkingMethod() : serverRec.getMarkingMethod());
+                                serverRec.setRemarks(recItem.getRemarks());
+                                serverRec.setRecordedBy(currentUser);
+                                serverRec.setSyncStatus("SYNCED");
+                                AttendanceRecord updated = recordRepository.save(serverRec);
+
+                                AttendanceAuditLog auditLog = new AttendanceAuditLog(
+                                        updated,
+                                        oldStatus,
+                                        normalizedStatus,
+                                        currentUser,
+                                        "Resolved sync conflict: kept local device version",
+                                        clientOpId
+                                );
+                                auditLogRepository.save(auditLog);
+
+                                logSync(clientOpId, request.getDeviceIdentifier(), "RECORD", "SUCCESS", "Conflict resolved using local version");
+                                ackCount++;
+                                response.getResults().add(new BatchSyncResponse.SyncResultItem(
+                                        clientOpId, "RECORD", "ACKNOWLEDGED", updated.getId(), "Conflict resolved using local version"
+                                ));
+                                continue;
+                            }
+
                             // CONFLICT DETECTED
                             conflictCount++;
-                            logSync(clientOpId, request.getDeviceIdentifier(), "RECORD", "CONFLICT", "Status mismatch: server=" + serverRec.getStatus() + ", local=" + recItem.getStatus());
-                            
+                            logSync(clientOpId, request.getDeviceIdentifier(), "RECORD", "CONFLICT", "Status mismatch: server=" + serverRec.getStatus() + ", local=" + normalizedStatus);
+
                             BatchSyncResponse.SyncResultItem conflictResult = new BatchSyncResponse.SyncResultItem(
                                     clientOpId, "RECORD", "CONFLICT", serverRec.getId(),
-                                    "Conflict detected: server has status " + serverRec.getStatus() + ", client submitted " + recItem.getStatus()
+                                    "Conflict detected: server has status " + serverRec.getStatus() + ", client submitted " + normalizedStatus
                             );
                             conflictResult.setServerData(Map.of(
                                     "recordId", serverRec.getId(),
@@ -181,7 +236,7 @@ public class SyncService {
                     AttendanceRecord newRec = new AttendanceRecord();
                     newRec.setSession(session);
                     newRec.setStudent(student);
-                    newRec.setStatus(recItem.getStatus().toUpperCase());
+                    newRec.setStatus(normalizedStatus);
                     newRec.setMarkingMethod(recItem.getMarkingMethod() != null ? recItem.getMarkingMethod() : "MANUAL");
                     newRec.setRecordedBy(currentUser);
                     newRec.setClientOperationId(clientOpId);
@@ -211,6 +266,11 @@ public class SyncService {
                 totalProcessed++;
                 String clientOpId = corrItem.getClientOperationId();
                 try {
+                    String newStatus = corrItem.getNewStatus() != null ? corrItem.getNewStatus().trim().toUpperCase() : "";
+                    if (!VALID_STATUSES.contains(newStatus)) {
+                        throw new BadRequestException("Invalid correction status: " + corrItem.getNewStatus());
+                    }
+
                     AttendanceRecord record = null;
                     if (corrItem.getRecordId() != null) {
                         record = recordRepository.findById(corrItem.getRecordId()).orElse(null);
@@ -222,10 +282,9 @@ public class SyncService {
                     if (record == null) {
                         throw new ResourceNotFoundException("Record to correct not found");
                     }
+                    verifyClassAccess(currentUser, record.getSession().getSchoolClass().getId());
 
                     String oldStatus = record.getStatus();
-                    String newStatus = corrItem.getNewStatus().toUpperCase();
-
                     if (!oldStatus.equalsIgnoreCase(newStatus)) {
                         record.setStatus(newStatus);
                         record.setRecordedBy(currentUser);

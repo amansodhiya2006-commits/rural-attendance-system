@@ -31,7 +31,8 @@ public class AttendanceController {
 
     @GetMapping("/sessions/{id}")
     public ResponseEntity<ApiResponse<SessionDto>> getSession(@PathVariable Long id) {
-        SessionDto session = attendanceService.getSessionById(id);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        SessionDto session = attendanceService.getSessionById(id, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(session));
     }
 
@@ -44,7 +45,8 @@ public class AttendanceController {
 
     @GetMapping("/sessions/{sessionId}/records")
     public ResponseEntity<ApiResponse<List<AttendanceRecordDto>>> getSessionRecords(@PathVariable Long sessionId) {
-        List<AttendanceRecordDto> records = attendanceService.getSessionRecords(sessionId);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        List<AttendanceRecordDto> records = attendanceService.getSessionRecords(sessionId, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(records));
     }
 
@@ -58,13 +60,15 @@ public class AttendanceController {
 
     @GetMapping("/sessions/{sessionId}/audit-logs")
     public ResponseEntity<ApiResponse<List<AttendanceAuditLogDto>>> getSessionAuditLogs(@PathVariable Long sessionId) {
-        List<AttendanceAuditLogDto> logs = attendanceService.getSessionAuditLogs(sessionId);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        List<AttendanceAuditLogDto> logs = attendanceService.getSessionAuditLogs(sessionId, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(logs));
     }
 
     @GetMapping("/student/{studentId}/history")
     public ResponseEntity<ApiResponse<StudentHistoryDto>> getStudentHistory(@PathVariable Long studentId) {
-        StudentHistoryDto history = attendanceService.getStudentHistory(studentId);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        StudentHistoryDto history = attendanceService.getStudentHistory(studentId, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(history));
     }
 }

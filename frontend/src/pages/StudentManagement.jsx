@@ -11,12 +11,15 @@ import {
   X,
   AlertCircle,
   Eye,
-  Filter
+  Filter,
+  History
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { studentService } from '../services/studentService';
 import { classService } from '../services/classService';
+import { attendanceService } from '../services/attendanceService';
 import { useAuth } from '../hooks/useAuth';
+import StatusBadge from '../components/common/StatusBadge';
 import {
   validateAdmissionNumber,
   validatePersonName,
@@ -37,7 +40,10 @@ export default function StudentManagement() {
   // Modals
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState(null);
+  const [studentHistory, setStudentHistory] = useState(null);
+  const [loadingHistory, setLoadingHistory] = useState(false);
 
   // Form Fields
   const [admissionNumber, setAdmissionNumber] = useState('');
@@ -105,6 +111,49 @@ export default function StudentManagement() {
   const openQrModal = (s) => {
     setSelectedStudent(s);
     setIsQrModalOpen(true);
+  };
+
+  const openHistoryModal = async (s) => {
+    setSelectedStudent(s);
+    setStudentHistory(null);
+    setIsHistoryModalOpen(true);
+    setLoadingHistory(true);
+    try {
+      const history = await attendanceService.getStudentHistory(s.id);
+      setStudentHistory(history);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to load student attendance history');
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const downloadQrPng = () => {
+    if (!qrBadgeRef.current || !selectedStudent) return;
+    const svgEl = qrBadgeRef.current.querySelector('svg');
+    if (!svgEl) return;
+    const svgData = new XMLSerializer().serializeToString(svgEl);
+    const svgBlob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 400;
+      canvas.height = 400;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 20, 20, 360, 360);
+      URL.revokeObjectURL(url);
+      const pngUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.href = pngUrl;
+      link.download = `QR_${selectedStudent.admissionNumber}_${selectedStudent.fullName.replace(/\s+/g, '_')}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    };
+    img.src = url;
   };
 
   const handleSaveStudent = async (e) => {
@@ -305,26 +354,36 @@ export default function StudentManagement() {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-right">
-                      {isAdmin && (
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => openEditModal(s)}
-                            className="p-1 text-slate-600 hover:bg-slate-100 rounded"
-                            title="Edit Student"
-                          >
-                            <Edit2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleToggleActive(s.id)}
-                            className={`p-1 rounded text-xs font-semibold ${
-                              s.active ? 'text-red-600 hover:bg-red-50' : 'text-emerald-600 hover:bg-emerald-50'
-                            }`}
-                            title={s.active ? 'Deactivate Student' : 'Activate Student'}
-                          >
-                            {s.active ? 'Deactivate' : 'Activate'}
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => openHistoryModal(s)}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded text-[11px] font-semibold"
+                          title="View Attendance History"
+                        >
+                          <History className="w-3.5 h-3.5" />
+                          <span>History</span>
+                        </button>
+                        {isAdmin && (
+                          <>
+                            <button
+                              onClick={() => openEditModal(s)}
+                              className="p-1 text-slate-600 hover:bg-slate-100 rounded"
+                              title="Edit Student"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleToggleActive(s.id)}
+                              className={`p-1 rounded text-xs font-semibold ${
+                                s.active ? 'text-red-600 hover:bg-red-50' : 'text-emerald-600 hover:bg-emerald-50'
+                              }`}
+                              title={s.active ? 'Deactivate Student' : 'Activate Student'}
+                            >
+                              {s.active ? 'Deactivate' : 'Activate'}
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -396,22 +455,111 @@ export default function StudentManagement() {
               </div>
             </div>
 
-            {/* Print Controls */}
-            <div className="mt-5 flex items-center justify-center gap-3 no-print">
+            {/* Print & Download Controls */}
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2 no-print">
+              <button
+                onClick={downloadQrPng}
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
+              >
+                <Download className="w-4 h-4" />
+                <span>Download QR</span>
+              </button>
               <button
                 onClick={printBadge}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
+                className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
               >
                 <Printer className="w-4 h-4" />
                 <span>Print Badge</span>
               </button>
               <button
                 onClick={() => setIsQrModalOpen(false)}
-                className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition"
+                className="px-3.5 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-xs font-semibold transition"
               >
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Student Attendance History Modal */}
+      {isHistoryModalOpen && selectedStudent && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full p-6 border border-slate-200 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Attendance History — {selectedStudent.fullName}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Adm: {selectedStudent.admissionNumber} • {selectedStudent.className} - {selectedStudent.section}
+                </p>
+              </div>
+              <button
+                onClick={() => setIsHistoryModalOpen(false)}
+                className="p-1 rounded text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {loadingHistory ? (
+              <div className="py-12 text-center text-xs text-slate-400">Loading student history...</div>
+            ) : studentHistory ? (
+              <div className="mt-4 flex-1 overflow-y-auto space-y-4">
+                <div className="grid grid-cols-4 gap-2 text-center bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
+                  <div>
+                    <div className="font-extrabold text-slate-900">{studentHistory.totalSessions}</div>
+                    <div className="text-[11px] text-slate-500">Sessions</div>
+                  </div>
+                  <div>
+                    <div className="font-extrabold text-emerald-600">{studentHistory.presentCount}</div>
+                    <div className="text-[11px] text-slate-500">Present</div>
+                  </div>
+                  <div>
+                    <div className="font-extrabold text-red-600">{studentHistory.absentCount}</div>
+                    <div className="text-[11px] text-slate-500">Absent</div>
+                  </div>
+                  <div>
+                    <div className="font-extrabold text-blue-600">{studentHistory.overallPercentage}%</div>
+                    <div className="text-[11px] text-slate-500">Attendance %</div>
+                  </div>
+                </div>
+
+                {studentHistory.historyRecords?.length > 0 ? (
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-600 uppercase text-[10px] font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="px-3 py-2">Status</th>
+                        <th className="px-3 py-2">Method</th>
+                        <th className="px-3 py-2">Recorded By</th>
+                        <th className="px-3 py-2">Remarks</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {studentHistory.historyRecords.map((rec) => (
+                        <tr key={rec.id}>
+                          <td className="px-3 py-2">
+                            <StatusBadge status={rec.status} />
+                          </td>
+                          <td className="px-3 py-2 font-mono text-[11px]">{rec.markingMethod}</td>
+                          <td className="px-3 py-2">{rec.recordedByName}</td>
+                          <td className="px-3 py-2 text-slate-500 italic">{rec.remarks || '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <div className="py-8 text-center text-xs text-slate-400">
+                    No attendance records found for this student yet.
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="py-10 text-center text-xs text-slate-400">
+                Historical records are available when connected to the school server.
+              </div>
+            )}
           </div>
         </div>
       )}

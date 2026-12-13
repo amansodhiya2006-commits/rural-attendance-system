@@ -7,11 +7,15 @@ import com.rural.attendance.entity.AttendanceRecord;
 import com.rural.attendance.entity.AttendanceSession;
 import com.rural.attendance.entity.ClassEntity;
 import com.rural.attendance.entity.Student;
+import com.rural.attendance.entity.User;
+import com.rural.attendance.exception.BadRequestException;
 import com.rural.attendance.exception.ResourceNotFoundException;
 import com.rural.attendance.repository.AttendanceRecordRepository;
 import com.rural.attendance.repository.AttendanceSessionRepository;
 import com.rural.attendance.repository.ClassRepository;
 import com.rural.attendance.repository.StudentRepository;
+import com.rural.attendance.repository.TeacherClassAssignmentRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,28 +31,44 @@ public class ReportService {
     private final StudentRepository studentRepository;
     private final AttendanceSessionRepository sessionRepository;
     private final AttendanceRecordRepository recordRepository;
+    private final TeacherClassAssignmentRepository assignmentRepository;
 
     public ReportService(ClassRepository classRepository,
                          StudentRepository studentRepository,
                          AttendanceSessionRepository sessionRepository,
-                         AttendanceRecordRepository recordRepository) {
+                         AttendanceRecordRepository recordRepository,
+                         TeacherClassAssignmentRepository assignmentRepository) {
         this.classRepository = classRepository;
         this.studentRepository = studentRepository;
         this.sessionRepository = sessionRepository;
         this.recordRepository = recordRepository;
+        this.assignmentRepository = assignmentRepository;
+    }
+
+    private void verifyClassAccess(User currentUser, Long classId) {
+        if (currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole())) {
+            return;
+        }
+        if (!assignmentRepository.existsByTeacherIdAndSchoolClassId(currentUser.getId(), classId)) {
+            throw new AccessDeniedException("You are not assigned to access reports for this class");
+        }
     }
 
     @Transactional(readOnly = true)
-    public DailyReportDto getDailyReport(Long classId, LocalDate date) {
+    public DailyReportDto getDailyReport(Long classId, LocalDate date, User currentUser) {
+        verifyClassAccess(currentUser, classId);
+
         ClassEntity classEntity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + classId));
 
         List<Student> students = studentRepository.findBySchoolClassIdAndActive(classId, true);
         List<AttendanceSession> sessions = sessionRepository.findBySchoolClassIdAndAttendanceDate(classId, date);
 
+        Long mainSessionId = null;
         Map<Long, AttendanceRecord> recordByStudent = new HashMap<>();
         if (!sessions.isEmpty()) {
             AttendanceSession mainSession = sessions.get(0);
+            mainSessionId = mainSession.getId();
             List<AttendanceRecord> records = recordRepository.findBySessionId(mainSession.getId());
             for (AttendanceRecord r : records) {
                 recordByStudent.put(r.getStudent().getId(), r);
@@ -66,9 +86,12 @@ public class ReportService {
             row.setAdmissionNumber(s.getAdmissionNumber());
             row.setFullName(s.getFullName());
             row.setRollNumber(s.getRollNumber());
+            row.setSessionId(mainSessionId);
 
             AttendanceRecord rec = recordByStudent.get(s.getId());
             if (rec != null) {
+                row.setRecordId(rec.getId());
+                row.setClientOperationId(rec.getClientOperationId());
                 row.setStatus(rec.getStatus());
                 row.setMarkingMethod(rec.getMarkingMethod());
                 row.setRemarks(rec.getRemarks());
@@ -78,7 +101,7 @@ public class ReportService {
                 else if ("LEAVE".equalsIgnoreCase(rec.getStatus())) leaveCount++;
             } else {
                 row.setStatus("NOT_RECORDED");
-                absentCount++; // Unrecorded counted as absent for the day
+                absentCount++;
             }
             studentRecords.add(row);
         }
@@ -88,6 +111,7 @@ public class ReportService {
 
         DailyReportDto report = new DailyReportDto();
         report.setReportDate(date);
+        report.setSessionId(mainSessionId);
         report.setClassId(classEntity.getId());
         report.setClassName(classEntity.getClassName());
         report.setSection(classEntity.getSection());
@@ -102,7 +126,16 @@ public class ReportService {
     }
 
     @Transactional(readOnly = true)
-    public MonthlyReportDto getMonthlyReport(Long classId, int year, int month, Double threshold) {
+    public MonthlyReportDto getMonthlyReport(Long classId, int year, int month, Double threshold, User currentUser) {
+        verifyClassAccess(currentUser, classId);
+
+        if (month < 1 || month > 12) {
+            throw new BadRequestException("Month must be between 1 and 12");
+        }
+        if (year < 2000 || year > 2100) {
+            throw new BadRequestException("Year must be between 2000 and 2100");
+        }
+
         ClassEntity classEntity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + classId));
 
@@ -110,7 +143,7 @@ public class ReportService {
         LocalDate startDate = yearMonth.atDay(1);
         LocalDate endDate = yearMonth.atEndOfMonth();
 
-        double cutoff = (threshold != null && threshold > 0) ? threshold : 75.0;
+        double cutoff = (threshold != null && threshold >= 0 && threshold <= 100) ? threshold : 75.0;
 
         List<AttendanceSession> sessions = sessionRepository.findBySchoolClassIdAndAttendanceDateBetween(classId, startDate, endDate);
         int totalSessionsConducted = sessions.size();
@@ -118,7 +151,6 @@ public class ReportService {
         List<Student> students = studentRepository.findBySchoolClassIdAndActive(classId, true);
         List<AttendanceRecord> monthRecords = recordRepository.findByClassAndDateRange(classId, startDate, endDate);
 
-        // Group records by student ID
         Map<Long, List<AttendanceRecord>> studentRecordsMap = monthRecords.stream()
                 .collect(Collectors.groupingBy(r -> r.getStudent().getId()));
 
@@ -132,7 +164,6 @@ public class ReportService {
             int absent = (int) sRecords.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
             int leave = (int) sRecords.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
 
-            // Total working sessions conducted is the denominator if sessions were conducted, else student record count
             int divisor = totalSessionsConducted > 0 ? totalSessionsConducted : (present + absent + leave);
             double pct = divisor > 0 ? ((double) present / divisor * 100.0) : 0.0;
             pct = Math.round(pct * 10.0) / 10.0;

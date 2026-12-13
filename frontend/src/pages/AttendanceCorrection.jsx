@@ -1,16 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
   Edit3,
-  Calendar,
-  BookOpen,
-  Search,
   Check,
   AlertCircle,
   History,
-  CheckCircle,
-  XCircle,
-  Clock,
-  ArrowRight
+  X
 } from 'lucide-react';
 import { classService } from '../services/classService';
 import { reportService } from '../services/reportService';
@@ -36,16 +30,18 @@ export default function AttendanceCorrection() {
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [newStatus, setNewStatus] = useState('PRESENT');
   const [changeReason, setChangeReason] = useState('');
+  const [modalError, setModalError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Audit Log Drawer / Modal
+  // Audit Log Modal State
   const [auditLogs, setAuditLogs] = useState([]);
   const [showAuditLogs, setShowAuditLogs] = useState(false);
+  const [loadingAudit, setLoadingAudit] = useState(false);
 
   useEffect(() => {
     async function initClasses() {
       try {
-        const cls = await classService.getAllClasses(true);
+        const cls = await classService.getAssignedClasses();
         setClasses(cls || []);
         if (cls && cls.length > 0) {
           setSelectedClassId(cls[0].id);
@@ -80,37 +76,62 @@ export default function AttendanceCorrection() {
     setSelectedRecord(record);
     setNewStatus(record.status === 'PRESENT' ? 'ABSENT' : 'PRESENT');
     setChangeReason('');
+    setModalError('');
     setIsModalOpen(true);
     setErrorMessage('');
   };
 
+  const handleOpenAuditLogs = async () => {
+    if (!dailyReport?.sessionId) {
+      setErrorMessage('No recorded session exists for this date to inspect audit logs.');
+      return;
+    }
+    setShowAuditLogs(true);
+    setLoadingAudit(true);
+    try {
+      const logs = await attendanceService.getSessionAuditLogs(dailyReport.sessionId);
+      setAuditLogs(logs || []);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to load audit logs');
+    } finally {
+      setLoadingAudit(false);
+    }
+  };
+
   const handleApplyCorrection = async (e) => {
     e.preventDefault();
-    if (!changeReason.trim()) {
-      setErrorMessage('Please state a valid reason for this attendance correction.');
+    setModalError('');
+    if (!changeReason.trim() || changeReason.trim().length < 3) {
+      setModalError('Please provide a clear reason (at least 3 characters) for this correction.');
+      return;
+    }
+    if (!selectedRecord?.recordId) {
+      setModalError('No attendance record exists yet for this student. Take attendance first.');
       return;
     }
 
     setIsSubmitting(true);
     setErrorMessage('');
     try {
-      await attendanceService.correctAttendance(
-        selectedRecord.recordId || selectedRecord.studentId,
+      const res = await attendanceService.correctAttendance(
+        selectedRecord.recordId,
         newStatus,
-        changeReason,
+        changeReason.trim(),
         `CORR-${Date.now()}`,
         user,
         selectedRecord
       );
 
       setSuccessMessage(
-        `Attendance for ${selectedRecord.fullName} corrected from ${selectedRecord.status} to ${newStatus}. Audit trail updated.`
+        res?.isOffline
+          ? `Correction for ${selectedRecord.fullName} saved locally (offline). Queued for sync.`
+          : `Attendance for ${selectedRecord.fullName} corrected from ${selectedRecord.status} to ${newStatus}. Audit trail updated.`
       );
       setIsModalOpen(false);
       await fetchRecords();
       setTimeout(() => setSuccessMessage(''), 4000);
     } catch (err) {
-      setErrorMessage(err.message || 'Failed to apply attendance correction');
+      setModalError(err.message || 'Failed to apply attendance correction');
     } finally {
       setIsSubmitting(false);
     }
@@ -119,11 +140,22 @@ export default function AttendanceCorrection() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">Attendance Correction & Audit</h2>
-        <p className="text-xs text-slate-500 mt-1">
-          Make verified corrections to submitted attendance sessions with documented change reasons
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Attendance Correction & Audit</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Make verified corrections to submitted attendance sessions with documented change reasons
+          </p>
+        </div>
+
+        <button
+          onClick={handleOpenAuditLogs}
+          disabled={!dailyReport?.sessionId}
+          className="px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 rounded-lg text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-50 self-start sm:self-auto"
+        >
+          <History className="w-4 h-4 text-blue-600" />
+          <span>View Session Audit History</span>
+        </button>
       </div>
 
       {/* Filter Selector */}
@@ -227,7 +259,9 @@ export default function AttendanceCorrection() {
                     <td className="px-5 py-3 text-right">
                       <button
                         onClick={() => openCorrectionModal(r)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded font-semibold text-[11px] transition"
+                        disabled={!r.recordId}
+                        title={!r.recordId ? 'Record attendance in Take Attendance first' : 'Correct student attendance'}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded font-semibold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>Correct</span>
@@ -258,6 +292,13 @@ export default function AttendanceCorrection() {
               Student: <span className="font-bold text-slate-800">{selectedRecord.fullName}</span> (Adm:{' '}
               {selectedRecord.admissionNumber})
             </p>
+
+            {modalError && (
+              <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleApplyCorrection} className="space-y-4 text-xs">
               <div>
@@ -337,6 +378,70 @@ export default function AttendanceCorrection() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Session Audit Trail Modal */}
+      {showAuditLogs && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full p-6 border border-slate-200 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between mb-3 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Session Correction Audit Trail</h3>
+                <p className="text-xs text-slate-500">
+                  {dailyReport?.className} - {dailyReport?.section} ({selectedDate})
+                </p>
+              </div>
+              <button
+                onClick={() => setShowAuditLogs(false)}
+                className="p-1 rounded text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto">
+              {loadingAudit ? (
+                <div className="py-10 text-center text-xs text-slate-400">Loading audit trail...</div>
+              ) : auditLogs.length > 0 ? (
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 uppercase text-[10px] font-semibold border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2">Student</th>
+                      <th className="px-3 py-2">Change</th>
+                      <th className="px-3 py-2">Reason</th>
+                      <th className="px-3 py-2">Changed By</th>
+                      <th className="px-3 py-2">Timestamp</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {auditLogs.map((log) => (
+                      <tr key={log.id}>
+                        <td className="px-3 py-2.5 font-semibold text-slate-900">
+                          {log.studentName}
+                          <div className="text-[10px] text-slate-400 font-mono">{log.admissionNumber}</div>
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-[11px]">
+                          <span className="text-red-600">{log.previousStatus}</span>
+                          {' → '}
+                          <span className="text-emerald-600 font-bold">{log.newStatus}</span>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">{log.changeReason}</td>
+                        <td className="px-3 py-2.5 text-slate-700">{log.changedByName}</td>
+                        <td className="px-3 py-2.5 text-slate-500 font-mono text-[10px]">
+                          {new Date(log.changeTimestamp).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  No corrections have been recorded for this session.
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

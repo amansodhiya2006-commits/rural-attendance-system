@@ -216,13 +216,18 @@ export default function QRAttendance() {
           studentId: s.id,
           status: isScanned ? 'PRESENT' : 'ABSENT',
           markingMethod: isScanned ? 'QR_SCAN' : 'MANUAL',
-          clientOperationId: `QR-REC-${selectedClassId}-${s.id}-${Date.now()}`,
+          clientOperationId:
+            typeof crypto !== 'undefined' && crypto.randomUUID
+              ? `QR-REC-${selectedClassId}-${s.id}-${crypto.randomUUID()}`
+              : `QR-REC-${selectedClassId}-${s.id}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           remarks: isScanned ? `Scanned via QR badge at ${scannedMap[s.id].time}` : 'Marked absent (not scanned)',
         };
       });
 
       const payload = {
         classId: Number(selectedClassId),
+        className: selectedClassObj?.className,
+        section: selectedClassObj?.section,
         attendanceDate: selectedDate,
         period,
         sessionName: `QR Attendance Session`,

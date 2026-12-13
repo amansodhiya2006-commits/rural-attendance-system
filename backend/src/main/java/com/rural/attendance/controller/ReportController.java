@@ -3,6 +3,8 @@ package com.rural.attendance.controller;
 import com.rural.attendance.dto.ApiResponse;
 import com.rural.attendance.dto.DailyReportDto;
 import com.rural.attendance.dto.MonthlyReportDto;
+import com.rural.attendance.entity.User;
+import com.rural.attendance.service.AuthService;
 import com.rural.attendance.service.ReportService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -15,9 +17,11 @@ import java.time.LocalDate;
 public class ReportController {
 
     private final ReportService reportService;
+    private final AuthService authService;
 
-    public ReportController(ReportService reportService) {
+    public ReportController(ReportService reportService, AuthService authService) {
         this.reportService = reportService;
+        this.authService = authService;
     }
 
     @GetMapping("/daily")
@@ -25,7 +29,8 @@ public class ReportController {
             @RequestParam Long classId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
         LocalDate reportDate = (date != null) ? date : LocalDate.now();
-        DailyReportDto report = reportService.getDailyReport(classId, reportDate);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        DailyReportDto report = reportService.getDailyReport(classId, reportDate, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(report));
     }
 
@@ -35,7 +40,8 @@ public class ReportController {
             @RequestParam int year,
             @RequestParam int month,
             @RequestParam(required = false, defaultValue = "75.0") Double threshold) {
-        MonthlyReportDto report = reportService.getMonthlyReport(classId, year, month, threshold);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        MonthlyReportDto report = reportService.getMonthlyReport(classId, year, month, threshold, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(report));
     }
 }

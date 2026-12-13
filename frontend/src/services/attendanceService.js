@@ -1,5 +1,15 @@
 import api from './api';
-import { saveLocalAttendanceSession, saveLocalCorrection, getLocalSessionRecords } from '../offline/offlineStorage';
+import {
+  saveLocalAttendanceSession,
+  saveLocalDraftSession,
+  saveLocalCorrection
+} from '../offline/offlineStorage';
+import { syncManager } from '../sync/syncManager';
+
+function isClientRejectionError(err) {
+  const status = err?.status;
+  return status === 400 || status === 401 || status === 403 || status === 404 || status === 409;
+}
 
 export const attendanceService = {
   async createSession(data) {
@@ -8,10 +18,10 @@ export const attendanceService = {
         const res = await api.post('/attendance/sessions', data);
         return res.data;
       } catch (err) {
+        if (isClientRejectionError(err)) throw err;
         console.warn('Network error creating session, creating offline draft session:', err);
       }
     }
-    // Fallback offline draft
     return {
       id: null,
       clientSessionId: data.clientSessionId || `LOCAL-SESS-${Date.now()}`,
@@ -24,8 +34,27 @@ export const attendanceService = {
     };
   },
 
+  async saveLocalDraft(submitData) {
+    const sessionMeta = {
+      clientSessionId: submitData.clientSessionId || `LOCAL-SESS-${Date.now()}`,
+      classId: submitData.classId,
+      attendanceDate: submitData.attendanceDate,
+      period: submitData.period || 'DAILY',
+      sessionName: submitData.sessionName,
+    };
+    const saved = await saveLocalDraftSession(sessionMeta, submitData.items || []);
+    return {
+      clientSessionId: saved.clientSessionId,
+      totalStudents: saved.count,
+      status: 'DRAFT_LOCAL',
+      isDraft: true,
+      isOffline: true,
+      synced: false,
+      message: 'Draft saved locally on this device. Submit when ready to finalize.',
+    };
+  },
+
   async submitAttendance(submitData) {
-    // If online, try server submission
     if (navigator.onLine) {
       try {
         const res = await api.post('/attendance/submit', submitData);
@@ -35,11 +64,11 @@ export const attendanceService = {
           synced: true,
         };
       } catch (err) {
-        console.warn('Server submission failed, saving locally to IndexedDB:', err);
+        if (isClientRejectionError(err)) throw err;
+        console.warn('Server unreachable, saving locally to IndexedDB:', err);
       }
     }
 
-    // Save to IndexedDB when offline or server unreachable
     const sessionMeta = {
       clientSessionId: submitData.clientSessionId || `LOCAL-SESS-${Date.now()}`,
       classId: submitData.classId,
@@ -49,6 +78,8 @@ export const attendanceService = {
     };
 
     const saved = await saveLocalAttendanceSession(sessionMeta, submitData.items);
+    await syncManager.updatePendingCount();
+
     return {
       clientSessionId: saved.clientSessionId,
       totalStudents: saved.count,
@@ -60,7 +91,7 @@ export const attendanceService = {
   },
 
   async getSessionRecords(sessionId) {
-    if (navigator.onLine) {
+    if (navigator.onLine && sessionId) {
       try {
         const res = await api.get(`/attendance/sessions/${sessionId}/records`);
         return res.data;
@@ -72,25 +103,27 @@ export const attendanceService = {
   },
 
   async correctAttendance(recordId, newStatus, changeReason, clientOpId = null, currentUser = null, localRecord = null) {
-    if (navigator.onLine && recordId) {
+    const resolvedRecordId = localRecord?.recordId || recordId;
+    if (navigator.onLine && resolvedRecordId) {
       try {
         const res = await api.post('/attendance/correct', {
-          recordId,
+          recordId: resolvedRecordId,
           newStatus,
           changeReason,
           clientOperationId: clientOpId || `CORR-${Date.now()}`,
         });
         return { ...res.data, isOffline: false };
       } catch (err) {
+        if (isClientRejectionError(err)) throw err;
         console.warn('Network correction failed, saving locally:', err);
       }
     }
 
-    // Offline correction
     if (localRecord) {
       const opId = await saveLocalCorrection(localRecord, newStatus, changeReason, currentUser);
+      await syncManager.updatePendingCount();
       return {
-        id: recordId,
+        id: resolvedRecordId,
         status: newStatus,
         isOffline: true,
         clientOperationId: opId,
@@ -102,7 +135,7 @@ export const attendanceService = {
   },
 
   async getSessionAuditLogs(sessionId) {
-    if (navigator.onLine) {
+    if (navigator.onLine && sessionId) {
       try {
         const res = await api.get(`/attendance/sessions/${sessionId}/audit-logs`);
         return res.data;

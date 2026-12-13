@@ -30,16 +30,21 @@ api.interceptors.response.use(
       }
     }
 
+    const status = error.response?.status;
     const fieldErrors = error.response?.data?.data;
     if (fieldErrors && typeof fieldErrors === 'object' && !Array.isArray(fieldErrors)) {
       const details = Object.values(fieldErrors).join(' ');
       if (details) {
-        return Promise.reject(new Error(details));
+        const err = new Error(details);
+        err.status = status;
+        return Promise.reject(err);
       }
     }
 
     const message = error.response?.data?.message || error.message || 'Network communication error';
-    return Promise.reject(new Error(message));
+    const err = new Error(message);
+    err.status = status;
+    return Promise.reject(err);
   }
 );
 

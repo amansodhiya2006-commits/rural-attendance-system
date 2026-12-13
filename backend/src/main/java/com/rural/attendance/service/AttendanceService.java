@@ -3,9 +3,9 @@ package com.rural.attendance.service;
 import com.rural.attendance.dto.*;
 import com.rural.attendance.entity.*;
 import com.rural.attendance.exception.BadRequestException;
-import com.rural.attendance.exception.ConflictException;
 import com.rural.attendance.exception.ResourceNotFoundException;
 import com.rural.attendance.repository.*;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,31 +17,46 @@ import java.util.stream.Collectors;
 @Service
 public class AttendanceService {
 
+    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE");
+
     private final AttendanceSessionRepository sessionRepository;
     private final AttendanceRecordRepository recordRepository;
     private final AttendanceAuditLogRepository auditLogRepository;
     private final ClassRepository classRepository;
     private final StudentRepository studentRepository;
+    private final TeacherClassAssignmentRepository assignmentRepository;
 
     public AttendanceService(AttendanceSessionRepository sessionRepository,
                              AttendanceRecordRepository recordRepository,
                              AttendanceAuditLogRepository auditLogRepository,
                              ClassRepository classRepository,
-                             StudentRepository studentRepository) {
+                             StudentRepository studentRepository,
+                             TeacherClassAssignmentRepository assignmentRepository) {
         this.sessionRepository = sessionRepository;
         this.recordRepository = recordRepository;
         this.auditLogRepository = auditLogRepository;
         this.classRepository = classRepository;
         this.studentRepository = studentRepository;
+        this.assignmentRepository = assignmentRepository;
+    }
+
+    private void verifyClassAccess(User currentUser, Long classId) {
+        if (currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole())) {
+            return;
+        }
+        if (!assignmentRepository.existsByTeacherIdAndSchoolClassId(currentUser.getId(), classId)) {
+            throw new AccessDeniedException("You are not assigned to manage attendance for this class");
+        }
     }
 
     @Transactional
     public SessionDto createSession(SessionCreateRequest request, User currentUser) {
         ClassEntity classEntity = classRepository.findById(request.getClassId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
+        verifyClassAccess(currentUser, classEntity.getId());
 
-        String period = (request.getPeriod() != null && !request.getPeriod().trim().isEmpty()) 
-                ? request.getPeriod().trim() 
+        String period = (request.getPeriod() != null && !request.getPeriod().trim().isEmpty())
+                ? request.getPeriod().trim()
                 : "DAILY";
 
         Optional<AttendanceSession> existing = sessionRepository.findBySchoolClassIdAndAttendanceDateAndPeriod(
@@ -56,7 +71,7 @@ public class AttendanceService {
         session.setSchoolClass(classEntity);
         session.setAttendanceDate(request.getAttendanceDate());
         session.setPeriod(period);
-        session.setSessionName(request.getSessionName() != null ? request.getSessionName() : 
+        session.setSessionName(request.getSessionName() != null ? request.getSessionName() :
                 (classEntity.getClassName() + " - " + classEntity.getSection() + " (" + request.getAttendanceDate() + ")"));
         session.setStatus("DRAFT");
         session.setCreatedBy(currentUser);
@@ -71,13 +86,16 @@ public class AttendanceService {
         if (request.getSessionId() != null) {
             session = sessionRepository.findById(request.getSessionId())
                     .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + request.getSessionId()));
+            verifyClassAccess(currentUser, session.getSchoolClass().getId());
         } else if (request.getClientSessionId() != null && !request.getClientSessionId().trim().isEmpty()) {
             Optional<AttendanceSession> byClient = sessionRepository.findByClientSessionId(request.getClientSessionId());
             if (byClient.isPresent()) {
                 session = byClient.get();
+                verifyClassAccess(currentUser, session.getSchoolClass().getId());
             } else {
                 ClassEntity classEntity = classRepository.findById(request.getClassId())
                         .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
+                verifyClassAccess(currentUser, classEntity.getId());
                 session = new AttendanceSession();
                 session.setSchoolClass(classEntity);
                 session.setAttendanceDate(request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now());
@@ -90,6 +108,7 @@ public class AttendanceService {
         } else {
             ClassEntity classEntity = classRepository.findById(request.getClassId())
                     .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
+            verifyClassAccess(currentUser, classEntity.getId());
             String period = request.getPeriod() != null ? request.getPeriod() : "DAILY";
             LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
 
@@ -109,13 +128,16 @@ public class AttendanceService {
         session.setSubmissionTimestamp(LocalDateTime.now());
         sessionRepository.save(session);
 
-        // Process student attendance records
         if (request.getItems() != null) {
             for (AttendanceItemDto item : request.getItems()) {
+                String normalizedStatus = item.getStatus() != null ? item.getStatus().trim().toUpperCase() : "";
+                if (!VALID_STATUSES.contains(normalizedStatus)) {
+                    throw new BadRequestException("Invalid attendance status: " + item.getStatus());
+                }
+
                 Student student = studentRepository.findById(item.getStudentId())
                         .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + item.getStudentId()));
 
-                // Validate student belongs to class
                 if (!student.getSchoolClass().getId().equals(session.getSchoolClass().getId())) {
                     throw new BadRequestException("Student " + student.getFullName() + " does not belong to class " + session.getSchoolClass().getClassName());
                 }
@@ -123,7 +145,7 @@ public class AttendanceService {
                 Optional<AttendanceRecord> existingRec = recordRepository.findBySessionIdAndStudentId(session.getId(), student.getId());
                 if (existingRec.isPresent()) {
                     AttendanceRecord rec = existingRec.get();
-                    rec.setStatus(item.getStatus().toUpperCase());
+                    rec.setStatus(normalizedStatus);
                     rec.setMarkingMethod(item.getMarkingMethod() != null ? item.getMarkingMethod() : "MANUAL");
                     rec.setRemarks(item.getRemarks());
                     rec.setSyncStatus("SYNCED");
@@ -133,7 +155,7 @@ public class AttendanceService {
                     AttendanceRecord rec = new AttendanceRecord();
                     rec.setSession(session);
                     rec.setStudent(student);
-                    rec.setStatus(item.getStatus().toUpperCase());
+                    rec.setStatus(normalizedStatus);
                     rec.setMarkingMethod(item.getMarkingMethod() != null ? item.getMarkingMethod() : "MANUAL");
                     rec.setRecordedBy(currentUser);
                     rec.setClientOperationId(item.getClientOperationId() != null ? item.getClientOperationId() : UUID.randomUUID().toString());
@@ -148,14 +170,18 @@ public class AttendanceService {
     }
 
     @Transactional(readOnly = true)
-    public SessionDto getSessionById(Long sessionId) {
+    public SessionDto getSessionById(Long sessionId, User currentUser) {
         AttendanceSession session = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + sessionId));
+        verifyClassAccess(currentUser, session.getSchoolClass().getId());
         return toSessionDto(session);
     }
 
     @Transactional(readOnly = true)
-    public List<AttendanceRecordDto> getSessionRecords(Long sessionId) {
+    public List<AttendanceRecordDto> getSessionRecords(Long sessionId, User currentUser) {
+        AttendanceSession session = sessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + sessionId));
+        verifyClassAccess(currentUser, session.getSchoolClass().getId());
         return recordRepository.findBySessionId(sessionId)
                 .stream()
                 .map(this::toRecordDto)
@@ -167,8 +193,14 @@ public class AttendanceService {
         AttendanceRecord record = recordRepository.findById(request.getRecordId())
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance record not found with id: " + request.getRecordId()));
 
+        verifyClassAccess(currentUser, record.getSession().getSchoolClass().getId());
+
         String oldStatus = record.getStatus();
-        String newStatus = request.getNewStatus().toUpperCase();
+        String newStatus = request.getNewStatus().trim().toUpperCase();
+
+        if (!VALID_STATUSES.contains(newStatus)) {
+            throw new BadRequestException("Invalid attendance status: " + request.getNewStatus());
+        }
 
         if (oldStatus.equalsIgnoreCase(newStatus)) {
             return toRecordDto(record);
@@ -178,7 +210,6 @@ public class AttendanceService {
         record.setRecordedBy(currentUser);
         AttendanceRecord updated = recordRepository.save(record);
 
-        // Record audit trail
         AttendanceAuditLog auditLog = new AttendanceAuditLog(
                 record,
                 oldStatus,
@@ -193,7 +224,10 @@ public class AttendanceService {
     }
 
     @Transactional(readOnly = true)
-    public List<AttendanceAuditLogDto> getSessionAuditLogs(Long sessionId) {
+    public List<AttendanceAuditLogDto> getSessionAuditLogs(Long sessionId, User currentUser) {
+        AttendanceSession session = sessionRepository.findById(sessionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + sessionId));
+        verifyClassAccess(currentUser, session.getSchoolClass().getId());
         return auditLogRepository.findBySessionId(sessionId)
                 .stream()
                 .map(this::toAuditLogDto)
@@ -201,9 +235,10 @@ public class AttendanceService {
     }
 
     @Transactional(readOnly = true)
-    public StudentHistoryDto getStudentHistory(Long studentId) {
+    public StudentHistoryDto getStudentHistory(Long studentId, User currentUser) {
         Student student = studentRepository.findById(studentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + studentId));
+        verifyClassAccess(currentUser, student.getSchoolClass().getId());
 
         List<AttendanceRecord> records = recordRepository.findHistoryByStudentId(studentId);
 

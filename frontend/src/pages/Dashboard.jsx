@@ -21,7 +21,12 @@ import { reportService } from '../services/reportService';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import StatusBadge from '../components/common/StatusBadge';
-import { getCachedClasses, getCachedStudentsByClass, getAllPendingQueueItems } from '../offline/offlineStorage';
+import {
+  getCachedClasses,
+  getAllCachedStudents,
+  getAllLocalSessions,
+  getAllLocalRecords
+} from '../offline/offlineStorage';
 
 export default function Dashboard() {
   const { user, isAdmin } = useAuth();
@@ -43,21 +48,52 @@ export default function Dashboard() {
       }
     }
 
-    // Offline stats calculation from local IndexedDB
+    // Offline stats calculation from real local IndexedDB stores (never invented numbers)
     try {
-      const classes = await getCachedClasses();
-      const queue = await getAllPendingQueueItems();
+      const todayStr = new Date().toISOString().split('T')[0];
+      const [classes, students, localSessions, localRecords] = await Promise.all([
+        getCachedClasses(),
+        getAllCachedStudents('', true),
+        getAllLocalSessions(),
+        getAllLocalRecords(),
+      ]);
+
+      const todaySessions = localSessions.filter((s) => s.attendanceDate === todayStr);
+      const todaySessionIds = new Set(todaySessions.map((s) => s.clientSessionId));
+      const todayRecs = localRecords.filter((r) => todaySessionIds.has(r.clientSessionId));
+
+      const presentCount = todayRecs.filter((r) => r.status === 'PRESENT').length;
+      const absentCount = todayRecs.filter((r) => r.status === 'ABSENT').length;
+      const leaveCount = todayRecs.filter((r) => r.status === 'LEAVE').length;
+      const totalMarked = presentCount + absentCount + leaveCount;
+      const pct = totalMarked > 0 ? Math.round((presentCount / totalMarked) * 1000) / 10 : 0;
+
       setStats({
-        todayDate: new Date().toISOString().split('T')[0],
-        totalStudents: 12, // cached demo students count
-        totalClasses: classes.length || 3,
-        totalTeachers: 2,
-        todaySessionsCount: 1,
-        todayPresentCount: 6,
-        todayAbsentCount: 1,
-        todayLeaveCount: 1,
-        todayAttendancePercentage: 75.0,
-        recentSessions: [],
+        todayDate: todayStr,
+        totalStudents: students.length,
+        totalClasses: classes.filter((c) => c.active !== false).length,
+        totalTeachers: 0,
+        todaySessionsCount: todaySessions.length,
+        todayPresentCount: presentCount,
+        todayAbsentCount: absentCount,
+        todayLeaveCount: leaveCount,
+        todayAttendancePercentage: pct,
+        recentSessions: localSessions.slice(-5).reverse().map((s) => {
+          const recs = localRecords.filter((r) => r.clientSessionId === s.clientSessionId);
+          const p = recs.filter((r) => r.status === 'PRESENT').length;
+          const a = recs.filter((r) => r.status === 'ABSENT').length;
+          return {
+            id: s.clientSessionId,
+            className: s.className || `Class #${s.classId}`,
+            section: s.section || '',
+            attendanceDate: s.attendanceDate,
+            sessionName: s.sessionName,
+            presentCount: p,
+            absentCount: a,
+            attendancePercentage: recs.length > 0 ? Math.round((p / recs.length) * 1000) / 10 : 0,
+            status: s.status || 'SAVED_LOCAL',
+          };
+        }),
         isLocalFallback: true,
       });
     } catch (e) {
@@ -79,8 +115,13 @@ export default function Dashboard() {
           <h2 className="text-xl font-bold text-slate-900">
             Welcome back, {user?.name || 'Educator'}!
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            {isAdmin ? 'School Administrator Portal' : 'Class Teacher Dashboard'} • Government Adarsh Rural School
+          <p className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
+            <span>{isAdmin ? 'School Administrator Portal' : 'Class Teacher Dashboard'} • Government Adarsh Rural School</span>
+            {stats?.isLocalFallback && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                Showing Local Cached Data
+              </span>
+            )}
           </p>
         </div>
 

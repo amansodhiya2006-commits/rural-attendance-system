@@ -2,10 +2,14 @@ import api from '../services/api';
 import { getDb, setMeta, getMeta } from '../offline/db';
 import { getAllPendingQueueItems, removeQueueItem, updateQueueItemStatus } from '../offline/offlineStorage';
 
+const BACKOFF_DELAYS_MS = [5000, 15000, 45000];
+
 class SyncManager {
   constructor() {
     this.isOnline = navigator.onLine;
     this.isSyncing = false;
+    this.retryAttempt = 0;
+    this.retryTimer = null;
     this.listeners = new Set();
     this.syncStats = {
       pendingCount: 0,
@@ -21,18 +25,27 @@ class SyncManager {
   async init() {
     window.addEventListener('online', () => {
       this.isOnline = true;
+      this.retryAttempt = 0;
       this.notifyListeners();
-      // Automatic foreground sync on network restoration
       this.triggerAutoSync();
     });
 
     window.addEventListener('offline', () => {
       this.isOnline = false;
+      if (this.retryTimer) {
+        clearTimeout(this.retryTimer);
+        this.retryTimer = null;
+      }
       this.notifyListeners();
     });
 
     this.syncStats.lastSyncSuccess = await getMeta('last_successful_sync', null);
+    this.syncStats.lastSyncAttempt = await getMeta('last_sync_attempt', null);
     await this.updatePendingCount();
+
+    if (this.isOnline && localStorage.getItem('rural_auth_token')) {
+      this.triggerAutoSync();
+    }
   }
 
   subscribe(callback) {
@@ -61,11 +74,23 @@ class SyncManager {
 
   async triggerAutoSync() {
     if (!this.isOnline || this.isSyncing) return;
+    if (!localStorage.getItem('rural_auth_token')) return;
     const count = await this.updatePendingCount();
     if (count > 0) {
-      console.log(`[SyncManager] Network online. Auto-syncing ${count} pending items...`);
       await this.syncNow();
     }
+  }
+
+  scheduleBackoffRetry() {
+    if (!this.isOnline || this.retryAttempt >= BACKOFF_DELAYS_MS.length) {
+      return;
+    }
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    const delayMs = BACKOFF_DELAYS_MS[this.retryAttempt];
+    this.retryAttempt += 1;
+    this.retryTimer = setTimeout(() => {
+      this.triggerAutoSync();
+    }, delayMs);
   }
 
   async syncNow() {
@@ -79,7 +104,9 @@ class SyncManager {
 
     this.isSyncing = true;
     this.syncStats.status = 'SYNCING';
-    this.syncStats.lastSyncAttempt = new Date().toISOString();
+    const attemptIso = new Date().toISOString();
+    this.syncStats.lastSyncAttempt = attemptIso;
+    await setMeta('last_sync_attempt', attemptIso);
     this.notifyListeners();
 
     try {
@@ -94,7 +121,6 @@ class SyncManager {
         return { success: true, processed: 0, message: 'No items waiting to synchronize' };
       }
 
-      // Group into batch payload
       const sessions = [];
       const records = [];
       const corrections = [];
@@ -115,7 +141,6 @@ class SyncManager {
       const response = await api.post('/sync/batch', payload);
       const batchResult = response.data;
 
-      // Process individual results
       const db = await getDb();
       if (batchResult && batchResult.results) {
         for (const res of batchResult.results) {
@@ -124,7 +149,6 @@ class SyncManager {
             if (queueItem) {
               await removeQueueItem(queueItem.id);
             }
-            // Update local record status
             if (res.entityType === 'RECORD') {
               const rec = await db.get('attendance_records', res.clientOperationId);
               if (rec) {
@@ -145,6 +169,7 @@ class SyncManager {
       await setMeta('last_successful_sync', now);
 
       this.isSyncing = false;
+      this.retryAttempt = 0;
       this.syncStats.status = batchResult.conflictCount > 0 ? 'CONFLICT' : 'SUCCESS';
       this.syncStats.lastError = null;
 
@@ -165,24 +190,22 @@ class SyncManager {
       this.syncStats.lastError = err.message || 'Sync failed due to server connection error';
       await this.updatePendingCount();
       this.notifyListeners();
+      this.scheduleBackoffRetry();
       return { success: false, error: err.message };
     }
   }
 
-  // Resolve conflict: accept local override or keep server version
   async resolveConflict(queueItemId, decision) {
     const db = await getDb();
     const item = await db.get('pending_sync_queue', queueItemId);
     if (!item) return;
 
     if (decision === 'ACCEPT_LOCAL') {
-      // Re-queue with flag
       item.syncStatus = 'WAITING';
       item.data.forceOverride = true;
       await db.put('pending_sync_queue', item);
       await this.syncNow();
     } else if (decision === 'ACCEPT_SERVER') {
-      // Discard local pending change
       await removeQueueItem(queueItemId);
       await this.updatePendingCount();
       this.notifyListeners();

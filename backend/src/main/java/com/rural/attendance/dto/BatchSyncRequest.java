@@ -56,6 +56,7 @@ public class BatchSyncRequest {
         private String status;
         private String markingMethod;
         private String remarks;
+        private Boolean forceOverride = false;
 
         public RecordSyncItemDto() {}
 
@@ -79,6 +80,9 @@ public class BatchSyncRequest {
 
         public String getRemarks() { return remarks; }
         public void setRemarks(String remarks) { this.remarks = remarks; }
+
+        public Boolean getForceOverride() { return forceOverride; }
+        public void setForceOverride(Boolean forceOverride) { this.forceOverride = forceOverride; }
     }
 
     public static class CorrectionSyncItemDto {

@@ -1,5 +1,11 @@
 import api from './api';
-import { cacheStudents, getCachedStudentsByClass, findCachedStudentByQr } from '../offline/offlineStorage';
+import {
+  cacheStudents,
+  getAllCachedStudents,
+  getCachedStudentsByClass,
+  getCachedStudentById,
+  findCachedStudentByQr
+} from '../offline/offlineStorage';
 
 export const studentService = {
   async getStudents(classId = null, query = '', activeOnly = null) {
@@ -18,11 +24,19 @@ export const studentService = {
         console.warn('Network error loading students, using offline cache:', err);
       }
     }
-    // Fallback to IndexedDB
+
     if (classId) {
-      return getCachedStudentsByClass(classId);
+      const classStudents = await getCachedStudentsByClass(classId);
+      const q = (query || '').trim().toLowerCase();
+      return q
+        ? classStudents.filter(
+            (s) =>
+              (s.fullName || '').toLowerCase().includes(q) ||
+              (s.admissionNumber || '').toLowerCase().includes(q)
+          )
+        : classStudents;
     }
-    return [];
+    return getAllCachedStudents(query, activeOnly);
   },
 
   async getStudentsByClass(classId) {
@@ -46,18 +60,16 @@ export const studentService = {
         const res = await api.get(`/students/${id}`);
         return res.data;
       } catch (err) {
-        console.warn('Network error loading student:', err);
+        console.warn('Network error loading student, using offline cache:', err);
       }
     }
-    return null;
+    return getCachedStudentById(id);
   },
 
   async getStudentByQr(qrCodeUuid) {
-    // 1. Check local IndexedDB first for fast instant offline lookup
     const local = await findCachedStudentByQr(qrCodeUuid);
     if (local) return local;
 
-    // 2. If online and not found in local cache, query server
     if (navigator.onLine) {
       try {
         const res = await api.get(`/students/qr/${encodeURIComponent(qrCodeUuid)}`);

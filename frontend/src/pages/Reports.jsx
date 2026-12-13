@@ -44,7 +44,7 @@ export default function Reports() {
   useEffect(() => {
     async function initClasses() {
       try {
-        const cls = await classService.getAllClasses(true);
+        const cls = await classService.getAssignedClasses();
         setClasses(cls || []);
         if (cls && cls.length > 0) {
           setSelectedClassId(cls[0].id);

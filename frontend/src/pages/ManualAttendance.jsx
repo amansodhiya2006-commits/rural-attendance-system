@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { studentService } from '../services/studentService';
 import { attendanceService } from '../services/attendanceService';
+import { getLocalSessionRecords } from '../offline/offlineStorage';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
@@ -49,13 +50,28 @@ export default function ManualAttendance() {
         const studentList = await studentService.getStudentsByClass(classId);
         setStudents(studentList || []);
 
-        // Default all students to PRESENT
+        const clientSessionId = session?.clientSessionId || `SESS-${classId}-${attendanceDate}-${period || 'DAILY'}`;
+        let existingRecords = [];
+        if (navigator.onLine && session?.id) {
+          existingRecords = await attendanceService.getSessionRecords(session.id);
+        }
+        if (!existingRecords || existingRecords.length === 0) {
+          existingRecords = await getLocalSessionRecords(clientSessionId);
+        }
+
+        const existingByStudent = {};
+        (existingRecords || []).forEach((r) => {
+          existingByStudent[r.studentId] = r;
+        });
+
         const initialMap = {};
         (studentList || []).forEach((s) => {
+          const prev = existingByStudent[s.id];
           initialMap[s.id] = {
-            status: 'PRESENT',
-            markingMethod: 'MANUAL',
-            remarks: '',
+            status: prev ? prev.status : 'PRESENT',
+            markingMethod: prev ? prev.markingMethod : 'MANUAL',
+            remarks: prev ? (prev.remarks || '') : '',
+            clientOperationId: prev?.clientOperationId || null,
           };
         });
         setAttendanceMap(initialMap);
@@ -102,7 +118,11 @@ export default function ManualAttendance() {
         studentId: Number(sId),
         status: val.status,
         markingMethod: val.markingMethod || 'MANUAL',
-        clientOperationId: `REC-${classId}-${sId}-${Date.now()}`,
+        clientOperationId:
+          val.clientOperationId ||
+          (typeof crypto !== 'undefined' && crypto.randomUUID
+            ? `REC-${classId}-${sId}-${crypto.randomUUID()}`
+            : `REC-${classId}-${sId}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`),
         remarks: val.remarks || '',
       }));
 
@@ -112,13 +132,17 @@ export default function ManualAttendance() {
         sessionId: session?.id || null,
         clientSessionId,
         classId: Number(classId),
+        className,
+        section,
         attendanceDate: attendanceDate || new Date().toISOString().split('T')[0],
         period: period || 'DAILY',
         sessionName: `${className} - ${section} Attendance`,
         items,
       };
 
-      const result = await attendanceService.submitAttendance(payload);
+      const result = isDraft
+        ? await attendanceService.saveLocalDraft(payload)
+        : await attendanceService.submitAttendance(payload);
       setHasUnsavedChanges(false);
       setSuccessInfo(result);
     } catch (err) {
@@ -232,12 +256,16 @@ export default function ManualAttendance() {
             )}
             <div>
               <h4 className="text-xs font-bold">
-                {successInfo.isOffline
+                {successInfo.isDraft
+                  ? 'Draft Saved Locally on This Device (Not Yet Submitted)'
+                  : successInfo.isOffline
                   ? 'Attendance Saved Locally in Device Storage (Offline Mode)'
                   : 'Attendance Confirmed by Central School Server'}
               </h4>
               <p className="text-[11px] mt-0.5">
-                {successInfo.isOffline
+                {successInfo.isDraft
+                  ? 'Your draft is stored in IndexedDB. Click "Final Submit" when ready to finalize.'
+                  : successInfo.isOffline
                   ? 'Records are preserved in IndexedDB and will automatically sync when internet reconnects.'
                   : `Successfully updated attendance for ${totalStudents} students.`}
               </p>
