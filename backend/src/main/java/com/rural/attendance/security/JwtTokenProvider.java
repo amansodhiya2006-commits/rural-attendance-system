@@ -8,7 +8,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.security.Key;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Date;
 
 @Component
@@ -21,7 +24,24 @@ public class JwtTokenProvider {
     private long jwtExpirationMs;
 
     private Key key() {
-        return Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret));
+        if (jwtSecret == null || jwtSecret.trim().length() < 16) {
+            throw new IllegalStateException("JWT_SECRET must be at least 16 characters long");
+        }
+        try {
+            byte[] decoded = Decoders.BASE64.decode(jwtSecret.trim());
+            if (decoded.length >= 32) {
+                return Keys.hmacShaKeyFor(decoded);
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Fall back to SHA-256 key derivation for non-Base64 generated secrets (e.g., Render generateValue)
+        }
+        try {
+            byte[] hashed = MessageDigest.getInstance("SHA-256")
+                    .digest(jwtSecret.trim().getBytes(StandardCharsets.UTF_8));
+            return Keys.hmacShaKeyFor(hashed);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 algorithm unavailable for JWT key derivation", e);
+        }
     }
 
     public String generateToken(Authentication authentication) {
