@@ -278,13 +278,6 @@ public class AuthService {
         return toDto(saved);
     }
 
-    @Transactional
-    public AuthResponse registerTeacher(CreateTeacherRequest request) {
-        User saved = saveNewTeacherEntity(request);
-        String jwt = tokenProvider.generateTokenFromUsername(saved.getUsername());
-        return buildAuthResponse(saved, jwt);
-    }
-
     private User saveNewTeacherEntity(CreateTeacherRequest request) {
         String username = request.getUsername().trim();
         String email = request.getEmail().trim().toLowerCase();

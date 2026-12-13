@@ -29,15 +29,6 @@ export const authService = {
     return res.data;
   },
 
-  async registerTeacher(data) {
-    const res = await api.post('/auth/register-teacher', data);
-    if (res.success && res.data) {
-      await clearAuthorizedCaches().catch(() => {});
-      await persistSession(res.data);
-    }
-    return res.data;
-  },
-
   async requestMobileOtp(phoneNumber) {
     const res = await api.post('/auth/mobile/request-otp', { phoneNumber });
     return res.data;

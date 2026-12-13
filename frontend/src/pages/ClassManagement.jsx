@@ -8,7 +8,9 @@ import {
   Check,
   X,
   Users,
-  AlertCircle
+  AlertCircle,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { classService } from '../services/classService';
 import { authService } from '../services/authService';
@@ -54,6 +56,7 @@ export default function ClassManagement() {
   const [teacherEmail, setTeacherEmail] = useState('');
   const [teacherPhone, setTeacherPhone] = useState('');
   const [teacherPassword, setTeacherPassword] = useState('');
+  const [showTeacherPassword, setShowTeacherPassword] = useState(false);
 
   const loadData = async () => {
     setIsLoading(true);
@@ -130,6 +133,7 @@ export default function ClassManagement() {
     setTeacherEmail('');
     setTeacherPhone('');
     setTeacherPassword('');
+    setShowTeacherPassword(false);
     setModalError('');
     setIsTeacherModalOpen(true);
   };
@@ -841,14 +845,24 @@ export default function ClassManagement() {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Password (Min 6 chars)</label>
-                <input
-                  type="password"
-                  value={teacherPassword}
-                  onChange={(e) => setTeacherPassword(e.target.value)}
-                  placeholder="Enter secure password"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                  required
-                />
+                <div className="relative">
+                  <input
+                    type={showTeacherPassword ? 'text' : 'password'}
+                    value={teacherPassword}
+                    onChange={(e) => setTeacherPassword(e.target.value)}
+                    placeholder="Enter secure password"
+                    className="w-full pl-3 pr-9 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowTeacherPassword(!showTeacherPassword)}
+                    className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600"
+                    aria-label="Toggle Teacher Password"
+                  >
+                    {showTeacherPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
 
               <div className="pt-3 flex justify-end gap-2">

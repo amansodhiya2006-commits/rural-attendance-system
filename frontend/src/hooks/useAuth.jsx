@@ -73,19 +73,6 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const registerTeacher = async (payload) => {
-    setLoading(true);
-    try {
-      const data = await authService.registerTeacher(payload);
-      setUser(data);
-      return { success: true, data };
-    } catch (err) {
-      return { success: false, error: err.message || 'Teacher registration failed' };
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const loginWithMobileOtp = async (phoneNumber, otp) => {
     setLoading(true);
     try {
@@ -122,7 +109,6 @@ export function AuthProvider({ children }) {
       value={{
         user,
         login,
-        registerTeacher,
         loginWithMobileOtp,
         loginWithGoogle,
         logout,

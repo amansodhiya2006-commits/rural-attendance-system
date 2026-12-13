@@ -351,24 +351,38 @@ class AttendanceSyncAndReportTests {
                 }
                 """.formatted(username, email, phone, password);
 
-        // 1. Self-register teacher (public endpoint, always creates ROLE_TEACHER)
-        MvcResult regRes = mockMvc.perform(post("/auth/register-teacher")
+        // 1. Existing teacher (non-admin) and anonymous requests CANNOT register teachers
+        String existingTeacherToken = loginAs("teacher1", "teacher123");
+        mockMvc.perform(post("/auth/teachers")
+                        .header("Authorization", "Bearer " + existingTeacherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(regJson))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/auth/teachers")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(regJson))
+                .andExpect(status().isForbidden());
+
+        // 2. Principal (ROLE_ADMIN) creates the teacher account
+        String adminToken = loginAs("admin", "admin123");
+        MvcResult regRes = mockMvc.perform(post("/auth/teachers")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(regJson))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.role").value("ROLE_TEACHER"))
-                .andExpect(jsonPath("$.data.token", notNullValue()))
                 .andReturn();
 
         long newTeacherId = objectMapper.readTree(regRes.getResponse().getContentAsString())
                 .path("data").path("id").asLong();
 
-        // 2. Teacher can immediately log in using username, email, or mobile + password
+        // 3. Newly created teacher can immediately log in using username, email, or mobile + password
         String teacherToken = loginAs(username, password);
         loginAs(email, password);
         loginAs(phone, password);
 
-        // 3. Unassigned teacher sees 0 classes, 0 students, and gets 403 on Class 1 & Class 2
+        // 4. Unassigned teacher sees 0 classes, 0 students, and gets 403 on Class 1 & Class 2
         mockMvc.perform(get("/classes")
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isOk())
@@ -393,8 +407,7 @@ class AttendanceSyncAndReportTests {
                 .andExpect(jsonPath("$.data.totalClasses").value(0))
                 .andExpect(jsonPath("$.data.totalStudents").value(0));
 
-        // 4. Principal (ROLE_ADMIN) assigns Class 1 to the newly registered teacher
-        String adminToken = loginAs("admin", "admin123");
+        // 5. Principal (ROLE_ADMIN) assigns Class 1 to the newly registered teacher
         String assignJson = """
                 {
                   "teacherId": %d,
@@ -409,7 +422,7 @@ class AttendanceSyncAndReportTests {
                         .content(assignJson))
                 .andExpect(status().isOk());
 
-        // 5. Now teacher can access Class 1 & its students, but is STILL blocked from Class 2
+        // 6. Now teacher can access Class 1 & its students, but is STILL blocked from Class 2
         mockMvc.perform(get("/classes")
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isOk())

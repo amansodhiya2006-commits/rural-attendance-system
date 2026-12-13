@@ -13,37 +13,24 @@ import {
   ShieldCheck,
   QrCode,
   Database,
-  FileSpreadsheet,
-  UserPlus,
-  Mail
+  FileSpreadsheet
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { authService } from '../services/authService';
 import {
   validateIndianMobile,
   validateDigitsOnly,
-  validateEmailWithDomain,
-  validatePersonName,
-  USERNAME_REGEX
+  validateEmailWithDomain
 } from '../utils/validators';
 
 export default function Login() {
   const [searchParams] = useSearchParams();
   const sessionExpired = searchParams.get('expired') === 'true';
 
-  const [authTab, setAuthTab] = useState('PASSWORD'); // 'PASSWORD' | 'MOBILE_OTP' | 'REGISTER_TEACHER'
+  const [authTab, setAuthTab] = useState('PASSWORD'); // 'PASSWORD' | 'MOBILE_OTP'
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-
-  // Teacher Self-Registration state
-  const [regName, setRegName] = useState('');
-  const [regUsername, setRegUsername] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPhone, setRegPhone] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regConfirmPassword, setRegConfirmPassword] = useState('');
-  const [showRegPassword, setShowRegPassword] = useState(false);
 
   // Mobile OTP state
   const [mobileNumber, setMobileNumber] = useState('');
@@ -64,7 +51,7 @@ export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
 
   const googleBtnRef = useRef(null);
-  const { login, registerTeacher, loginWithMobileOtp, loginWithGoogle, isAuthenticated } = useAuth();
+  const { login, loginWithMobileOtp, loginWithGoogle, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -232,49 +219,6 @@ export default function Login() {
     }
   };
 
-  const handleRegisterTeacher = async (e) => {
-    e.preventDefault();
-    setErrorMessage('');
-    setInfoMessage('');
-
-    const nameErr = validatePersonName(regName, 'Full name', true);
-    if (nameErr) return setErrorMessage(nameErr);
-
-    const trimmedUsername = regUsername.trim();
-    if (!trimmedUsername || trimmedUsername.length < 3 || !USERNAME_REGEX.test(trimmedUsername)) {
-      return setErrorMessage('Username must be 3+ characters (letters, numbers, dots, underscores, or hyphens).');
-    }
-
-    const emailErr = validateEmailWithDomain(regEmail, authConfig.allowedEmailDomains);
-    if (emailErr) return setErrorMessage(emailErr);
-
-    const phoneErr = validateIndianMobile(regPhone, 'Mobile number', true);
-    if (phoneErr) return setErrorMessage(phoneErr);
-
-    if (!regPassword || regPassword.length < 6) {
-      return setErrorMessage('Password must be at least 6 characters.');
-    }
-    if (regPassword !== regConfirmPassword) {
-      return setErrorMessage('Password and confirm password do not match.');
-    }
-
-    setIsLoading(true);
-    const res = await registerTeacher({
-      name: regName.trim(),
-      username: trimmedUsername,
-      email: regEmail.trim().toLowerCase(),
-      phoneNumber: regPhone.trim(),
-      password: regPassword,
-    });
-    setIsLoading(false);
-
-    if (res.success) {
-      navigate('/dashboard');
-    } else {
-      setErrorMessage(res.error || 'Could not register teacher account.');
-    }
-  };
-
   return (
     <div className="min-h-screen w-full bg-white grid grid-cols-1 lg:grid-cols-12">
       {/* Left Brand & System Overview Panel (Full-Height Desktop) */}
@@ -393,22 +337,22 @@ export default function Login() {
               </div>
             )}
 
-            {/* Sign-In / Registration Mode Switcher */}
-            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl mb-5 text-xs">
+            {/* Sign-In Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl mb-5 text-xs">
               <button
                 type="button"
                 onClick={() => {
                   setAuthTab('PASSWORD');
                   setErrorMessage('');
                 }}
-                className={`py-2 px-2 rounded-lg font-semibold flex items-center justify-center gap-1 transition ${
+                className={`py-2.5 px-3 rounded-lg font-semibold flex items-center justify-center gap-1.5 transition ${
                   authTab === 'PASSWORD'
                     ? 'bg-white text-blue-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <User className="w-3.5 h-3.5 shrink-0" />
-                <span>Password</span>
+                <User className="w-3.5 h-3.5" />
+                <span>Password Login</span>
               </button>
               <button
                 type="button"
@@ -416,29 +360,14 @@ export default function Login() {
                   setAuthTab('MOBILE_OTP');
                   setErrorMessage('');
                 }}
-                className={`py-2 px-2 rounded-lg font-semibold flex items-center justify-center gap-1 transition ${
+                className={`py-2.5 px-3 rounded-lg font-semibold flex items-center justify-center gap-1.5 transition ${
                   authTab === 'MOBILE_OTP'
                     ? 'bg-white text-blue-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <Smartphone className="w-3.5 h-3.5" />
                 <span>Mobile OTP</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthTab('REGISTER_TEACHER');
-                  setErrorMessage('');
-                }}
-                className={`py-2 px-2 rounded-lg font-semibold flex items-center justify-center gap-1 transition ${
-                  authTab === 'REGISTER_TEACHER'
-                    ? 'bg-white text-blue-700 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                <span>Register Teacher</span>
               </button>
             </div>
 
@@ -589,131 +518,6 @@ export default function Login() {
               </form>
             )}
 
-            {authTab === 'REGISTER_TEACHER' && (
-              <form onSubmit={handleRegisterTeacher} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Teacher Full Name
-                  </label>
-                  <input
-                    type="text"
-                    value={regName}
-                    onChange={(e) => setRegName(e.target.value)}
-                    placeholder="e.g. Sunita Sharma"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    required
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Username
-                    </label>
-                    <input
-                      type="text"
-                      value={regUsername}
-                      onChange={(e) => setRegUsername(e.target.value)}
-                      placeholder="e.g. sunita_t"
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Mobile Number (10 digits)
-                    </label>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={14}
-                      value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value.replace(/[^0-9+\-\s]/g, ''))}
-                      placeholder="e.g. 9826012345"
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    School / Permitted Email
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                      <Mail className="w-4 h-4" />
-                    </div>
-                    <input
-                      type="email"
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      placeholder="e.g. sunita@ruraledu.in"
-                      className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Create Password (min 6)
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showRegPassword ? 'text' : 'password'}
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        placeholder="Enter password"
-                        className="w-full pl-3 pr-9 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowRegPassword(!showRegPassword)}
-                        className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600"
-                        aria-label="Toggle Registration Password"
-                      >
-                        {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Confirm Password
-                    </label>
-                    <input
-                      type={showRegPassword ? 'text' : 'password'}
-                      value={regConfirmPassword}
-                      onChange={(e) => setRegConfirmPassword(e.target.value)}
-                      placeholder="Re-enter password"
-                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-lg shadow-sm transition disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {isLoading ? (
-                    <>
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                      <span>Registering &amp; Signing In...</span>
-                    </>
-                  ) : (
-                    'Register Teacher & Sign In'
-                  )}
-                </button>
-                <p className="text-[11px] text-slate-500 text-center">
-                  After registration, ask your Principal to assign your classes in Class Management.
-                </p>
-              </form>
-            )}
-
             {/* Google Sign-In Section */}
             <div className="mt-6 pt-5 border-t border-slate-100">
               <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-center mb-3">
@@ -740,7 +544,7 @@ export default function Login() {
             {/* Allowed Mail Domains & Security Notice */}
             <div className="mt-6 pt-4 border-t border-slate-100 text-center space-y-1">
               <p className="text-xs text-slate-500">
-                Sign in with your school-issued Administrator or Teacher account.
+                Sign in with your school-issued Administrator or Teacher account. Contact your Principal to register a new Teacher account.
               </p>
               {authConfig.allowedEmailDomains?.length > 0 && (
                 <p className="text-[11px] text-slate-400">
