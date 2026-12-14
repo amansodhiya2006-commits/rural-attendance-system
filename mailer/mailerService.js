@@ -82,12 +82,18 @@ async function sendOtpEmail(transporter, { to, otp, userName, expiresInMinutes, 
   if (!to || !otp) {
     throw new Error('Recipient email (to) and OTP are required.');
   }
+  const smtpUser = process.env.SMTP_USER ? process.env.SMTP_USER.trim() : '';
+  const rawFrom = (from || process.env.SMTP_FROM || smtpUser || 'no-reply@ruraledu.in').trim();
+  const formattedFrom = rawFrom.includes('@')
+    ? rawFrom
+    : (smtpUser ? `"${rawFrom.replace(/"/g, '')}" <${smtpUser}>` : rawFrom);
+
   const mailOptions = buildOtpMailPayload({
     to: String(to).trim(),
     otp,
     userName,
     expiresInMinutes,
-    from: from || process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@ruraledu.in',
+    from: formattedFrom,
   });
   return transporter.sendMail(mailOptions);
 }

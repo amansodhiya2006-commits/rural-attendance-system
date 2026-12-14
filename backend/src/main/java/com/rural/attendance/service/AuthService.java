@@ -112,7 +112,7 @@ public class AuthService {
         response.put("deliveryMethod", delivery.delivered() ? "TWILIO_SMS" : "DEMO_FALLBACK");
         if (!delivery.delivered() && otpDemoMode) {
             response.put("demoOtp", otp);
-            response.put("notice", "Twilio credentials not configured; using local Demo OTP mode.");
+            response.put("notice", delivery.detail() + " (Using local Demo OTP mode.)");
         }
         return response;
     }
@@ -178,7 +178,7 @@ public class AuthService {
         response.put("deliveryMethod", delivery.delivered() ? "NODEMAILER_SMTP" : "DEMO_FALLBACK");
         if (!delivery.delivered() && otpDemoMode) {
             response.put("demoOtp", otp);
-            response.put("notice", "SMTP not configured/reachable; using local Demo OTP mode.");
+            response.put("notice", delivery.detail() + " (Using local Demo OTP mode.)");
         }
         return response;
     }
