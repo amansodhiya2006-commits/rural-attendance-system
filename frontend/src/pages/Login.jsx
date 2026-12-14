@@ -188,11 +188,15 @@ export default function Login() {
     try {
       const data = await authService.requestMobileOtp(mobileNumber.trim());
       setOtpSentInfo(data);
-      setInfoMessage(
-        data?.demoOtp
-          ? `OTP sent to ${data.maskedPhone}. Demo OTP: ${data.demoOtp}`
-          : `A 6-digit OTP has been sent to ${data?.maskedPhone || 'your mobile number'}.`
-      );
+      if (data?.demoOtp) {
+        setInfoMessage(
+          `Demo OTP for ${data.maskedPhone}: ${data.demoOtp} (${data.notice || 'Configure Twilio credentials in .env for real SMS delivery'})`
+        );
+      } else {
+        setInfoMessage(
+          `A 6-digit OTP has been sent via Twilio SMS to ${data?.maskedPhone || 'your mobile number'}.`
+        );
+      }
     } catch (err) {
       setErrorMessage(err.message || 'Unable to send OTP.');
     } finally {

@@ -23,6 +23,13 @@ app:
     enabled: ${MAILER_ENABLED:true}
     url: ${MAILER_URL:http://localhost:5001}
     secret: ${MAILER_SECRET:}
+  twilio:
+    enabled: ${TWILIO_ENABLED:true}
+    account-sid: ${TWILIO_ACCOUNT_SID:}
+    auth-token: ${TWILIO_AUTH_TOKEN:}
+    from-number: ${TWILIO_PHONE_NUMBER:}
+    messaging-service-sid: ${TWILIO_MESSAGING_SERVICE_SID:}
+    api-base-url: ${TWILIO_API_BASE_URL:https://api.twilio.com}
   google:
     client-id: ${GOOGLE_CLIENT_ID:}
   auth:

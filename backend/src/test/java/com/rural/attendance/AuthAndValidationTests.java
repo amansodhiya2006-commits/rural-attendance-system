@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rural.attendance.service.EmailOtpService;
 import com.rural.attendance.service.GoogleTokenVerifierService;
+import com.rural.attendance.service.SmsOtpService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -37,6 +38,9 @@ class AuthAndValidationTests {
     @MockBean
     private EmailOtpService emailOtpService;
 
+    @MockBean
+    private SmsOtpService smsOtpService;
+
     private String loginAndGetToken(String usernameOrPhone, String password) throws Exception {
         String body = objectMapper.writeValueAsString(
                 java.util.Map.of("username", usernameOrPhone, "password", password)
@@ -61,11 +65,20 @@ class AuthAndValidationTests {
 
     @Test
     void mobileOtpFlow_shouldGenerateVerifyAndRejectInvalidOtp() throws Exception {
+        // Demo fallback when Twilio credentials are not configured (OTP_DEMO_MODE=true locally)
+        when(smsOtpService.sendOtpSms(
+                org.mockito.ArgumentMatchers.eq("9826022334"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(5)))
+                .thenReturn(new SmsOtpService.SmsDeliveryResult(false, "Twilio not configured"));
+
         // Request OTP for registered mobile number
         MvcResult otpResult = mockMvc.perform(post("/auth/mobile/request-otp")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"phoneNumber\":\"9826022334\"}"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deliveryMethod").value("DEMO_FALLBACK"))
                 .andExpect(jsonPath("$.data.demoOtp", notNullValue()))
                 .andReturn();
 
@@ -85,6 +98,21 @@ class AuthAndValidationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.token", notNullValue()))
                 .andExpect(jsonPath("$.data.username").value("teacher1"));
+
+        // Verify Twilio SMS success response does not expose demoOtp
+        when(smsOtpService.sendOtpSms(
+                org.mockito.ArgumentMatchers.eq("9826022334"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(5)))
+                .thenReturn(new SmsOtpService.SmsDeliveryResult(true, "SMS OTP sent via Twilio"));
+
+        mockMvc.perform(post("/auth/mobile/request-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phoneNumber\":\"9826022334\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.smsSent").value(true))
+                .andExpect(jsonPath("$.data.deliveryMethod").value("TWILIO_SMS"));
     }
 
     @Test

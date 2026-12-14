@@ -39,6 +39,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final GoogleTokenVerifierService googleTokenVerifierService;
     private final EmailOtpService emailOtpService;
+    private final SmsOtpService smsOtpService;
     private final SecureRandom secureRandom = new SecureRandom();
     private final Map<String, OtpEntry> otpStore = new ConcurrentHashMap<>();
     private final Map<String, OtpEntry> emailOtpStore = new ConcurrentHashMap<>();
@@ -54,13 +55,15 @@ public class AuthService {
                        JwtTokenProvider tokenProvider,
                        PasswordEncoder passwordEncoder,
                        GoogleTokenVerifierService googleTokenVerifierService,
-                       EmailOtpService emailOtpService) {
+                       EmailOtpService emailOtpService,
+                       SmsOtpService smsOtpService) {
         this.authenticationManager = authenticationManager;
         this.userRepository = userRepository;
         this.tokenProvider = tokenProvider;
         this.passwordEncoder = passwordEncoder;
         this.googleTokenVerifierService = googleTokenVerifierService;
         this.emailOtpService = emailOtpService;
+        this.smsOtpService = smsOtpService;
     }
 
     public AuthResponse login(LoginRequest request) {
@@ -93,13 +96,23 @@ public class AuthService {
         String otp = String.format("%06d", secureRandom.nextInt(1_000_000));
         otpStore.put(normalizedPhone, new OtpEntry(otp, System.currentTimeMillis() + OTP_TTL_MS, 0));
 
-        log.info("Generated mobile sign-in OTP for user '{}' (******{})", user.getUsername(), normalizedPhone.substring(6));
+        SmsOtpService.SmsDeliveryResult delivery = smsOtpService.sendOtpSms(normalizedPhone, otp, user.getName(), 5);
+        if (!delivery.delivered() && !otpDemoMode) {
+            otpStore.remove(normalizedPhone);
+            throw new BadRequestException("Unable to send SMS OTP via Twilio: " + delivery.detail());
+        }
+
+        log.info("Processed mobile sign-in OTP for user '{}' (******{}, method={})",
+                user.getUsername(), normalizedPhone.substring(6), delivery.delivered() ? "TWILIO_SMS" : "DEMO_FALLBACK");
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("maskedPhone", "******" + normalizedPhone.substring(6));
         response.put("expiresInSeconds", OTP_TTL_MS / 1000);
-        if (otpDemoMode) {
+        response.put("smsSent", delivery.delivered());
+        response.put("deliveryMethod", delivery.delivered() ? "TWILIO_SMS" : "DEMO_FALLBACK");
+        if (!delivery.delivered() && otpDemoMode) {
             response.put("demoOtp", otp);
+            response.put("notice", "Twilio credentials not configured; using local Demo OTP mode.");
         }
         return response;
     }
@@ -250,6 +263,7 @@ public class AuthService {
         config.put("allowedEmailDomains", allowedEmailDomains);
         config.put("otpDemoMode", otpDemoMode);
         config.put("emailOtpEnabled", true);
+        config.put("twilioConfigured", smsOtpService.isConfigured());
         return config;
     }
 
