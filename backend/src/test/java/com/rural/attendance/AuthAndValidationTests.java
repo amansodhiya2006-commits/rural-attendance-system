@@ -2,6 +2,7 @@ package com.rural.attendance;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.rural.attendance.service.EmailOtpService;
 import com.rural.attendance.service.GoogleTokenVerifierService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,6 +33,9 @@ class AuthAndValidationTests {
 
     @MockBean
     private GoogleTokenVerifierService googleTokenVerifierService;
+
+    @MockBean
+    private EmailOtpService emailOtpService;
 
     private String loginAndGetToken(String usernameOrPhone, String password) throws Exception {
         String body = objectMapper.writeValueAsString(
@@ -81,6 +85,64 @@ class AuthAndValidationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.token", notNullValue()))
                 .andExpect(jsonPath("$.data.username").value("teacher1"));
+    }
+
+    @Test
+    void emailOtpFlow_shouldSendViaNodemailerVerifyAndRejectDisallowedDomains() throws Exception {
+        // Reject disallowed domain
+        mockMvc.perform(post("/auth/email/request-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"teacher@untrusted.xyz\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("not permitted")));
+
+        // Verify demo fallback when Nodemailer reports SMTP not configured (OTP_DEMO_MODE=true locally)
+        when(emailOtpService.sendOtpEmail(
+                org.mockito.ArgumentMatchers.eq("sunita@ruraledu.in"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(5)))
+                .thenReturn(new EmailOtpService.EmailDeliveryResult(false, "SMTP not configured"));
+
+        MvcResult demoRes = mockMvc.perform(post("/auth/email/request-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"sunita@ruraledu.in\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deliveryMethod").value("DEMO_FALLBACK"))
+                .andExpect(jsonPath("$.data.demoOtp", notNullValue()))
+                .andReturn();
+
+        String demoOtp = objectMapper.readTree(demoRes.getResponse().getContentAsString())
+                .path("data").path("demoOtp").asText();
+
+        // Reject invalid OTP
+        mockMvc.perform(post("/auth/email/verify-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"sunita@ruraledu.in\",\"otp\":\"000000\"}"))
+                .andExpect(status().isBadRequest());
+
+        // Verify valid Email OTP returns JWT
+        mockMvc.perform(post("/auth/email/verify-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"sunita@ruraledu.in\",\"otp\":\"" + demoOtp + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.token", notNullValue()))
+                .andExpect(jsonPath("$.data.email").value("sunita@ruraledu.in"));
+
+        // Verify Nodemailer SMTP success response does not expose demoOtp
+        when(emailOtpService.sendOtpEmail(
+                org.mockito.ArgumentMatchers.eq("sunita@ruraledu.in"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq(5)))
+                .thenReturn(new EmailOtpService.EmailDeliveryResult(true, "Sent"));
+
+        mockMvc.perform(post("/auth/email/request-otp")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"sunita@ruraledu.in\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.emailSent").value(true))
+                .andExpect(jsonPath("$.data.deliveryMethod").value("NODEMAILER_SMTP"));
     }
 
     @Test

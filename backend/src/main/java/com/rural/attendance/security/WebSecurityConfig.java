@@ -54,6 +54,7 @@ public class WebSecurityConfig {
                     "/auth/login", "/api/auth/login",
                     "/auth/google", "/api/auth/google",
                     "/auth/mobile/**", "/api/auth/mobile/**",
+                    "/auth/email/**", "/api/auth/email/**",
                     "/auth/config", "/api/auth/config",
                     "/auth/health", "/api/auth/health"
                 ).permitAll()

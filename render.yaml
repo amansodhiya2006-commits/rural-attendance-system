@@ -32,6 +32,12 @@ services:
         sync: false
       - key: OTP_DEMO_MODE
         value: "false"
+      - key: MAILER_ENABLED
+        value: "true"
+      - key: MAILER_URL
+        sync: false
+      - key: MAILER_SECRET
+        sync: false
       - key: SEED_DEMO_DATA
         value: "false"
       - key: CORS_ALLOWED_ORIGINS
@@ -52,4 +58,28 @@ services:
       - key: VITE_API_BASE_URL
         sync: false
       - key: VITE_GOOGLE_CLIENT_ID
+        sync: false
+
+  # 3. Nodemailer Email OTP Microservice (Docker Web Service)
+  - type: web
+    name: rural-attendance-mailer
+    runtime: docker
+    plan: free
+    rootDir: mailer
+    dockerfilePath: Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: MAILER_SECRET
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_SECURE
+        value: "false"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
         sync: false

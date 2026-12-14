@@ -1,6 +1,7 @@
 # Dependencies & Build Outputs
 node_modules/
 frontend/node_modules/
+mailer/node_modules/
 frontend/dist/
 frontend/.vite/
 backend/target/
@@ -11,6 +12,7 @@ backend/target/
 .env.*.local
 backend/.env
 frontend/.env
+mailer/.env
 **/application-local.yml
 
 # Logs & OS Files

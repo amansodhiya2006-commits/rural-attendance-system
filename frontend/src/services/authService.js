@@ -42,6 +42,19 @@ export const authService = {
     return res.data;
   },
 
+  async requestEmailOtp(email) {
+    const res = await api.post('/auth/email/request-otp', { email });
+    return res.data;
+  },
+
+  async verifyEmailOtp(email, otp) {
+    const res = await api.post('/auth/email/verify-otp', { email, otp });
+    if (res.success && res.data) {
+      await persistSession(res.data);
+    }
+    return res.data;
+  },
+
   async loginWithGoogle(idToken) {
     const res = await api.post('/auth/google', { idToken });
     if (res.success && res.data) {

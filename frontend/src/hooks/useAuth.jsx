@@ -86,6 +86,19 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const loginWithEmailOtp = async (email, otp) => {
+    setLoading(true);
+    try {
+      const data = await authService.verifyEmailOtp(email, otp);
+      setUser(data);
+      return { success: true, data };
+    } catch (err) {
+      return { success: false, error: err.message || 'Email OTP verification failed' };
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const loginWithGoogle = async (idToken) => {
     setLoading(true);
     try {
@@ -110,6 +123,7 @@ export function AuthProvider({ children }) {
         user,
         login,
         loginWithMobileOtp,
+        loginWithEmailOtp,
         loginWithGoogle,
         logout,
         refreshSession,

@@ -19,6 +19,10 @@ app:
     enabled: ${SEED_DEMO_DATA:false}
   otp:
     demo-mode: ${OTP_DEMO_MODE:false}
+  mailer:
+    enabled: ${MAILER_ENABLED:true}
+    url: ${MAILER_URL:http://localhost:5001}
+    secret: ${MAILER_SECRET:}
   google:
     client-id: ${GOOGLE_CLIENT_ID:}
   auth:

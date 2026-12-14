@@ -1,0 +1,14 @@
+{
+  "name": "rural-attendance-mailer",
+  "version": "1.0.0",
+  "description": "Nodemailer SMTP service for Rural Attendance Management System email OTP delivery",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/mailer.test.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "nodemailer": "^6.9.16"
+  }
+}

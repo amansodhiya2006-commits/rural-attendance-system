@@ -54,6 +54,18 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok("Mobile OTP login successful", response));
     }
 
+    @PostMapping("/email/request-otp")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> requestEmailOtp(@Valid @RequestBody EmailOtpRequest request) {
+        Map<String, Object> result = authService.requestEmailOtp(request);
+        return ResponseEntity.ok(ApiResponse.ok("Email OTP processed", result));
+    }
+
+    @PostMapping("/email/verify-otp")
+    public ResponseEntity<ApiResponse<AuthResponse>> verifyEmailOtp(@Valid @RequestBody EmailOtpVerifyRequest request) {
+        AuthResponse response = authService.verifyEmailOtp(request);
+        return ResponseEntity.ok(ApiResponse.ok("Email OTP login successful", response));
+    }
+
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<AuthResponse>> refreshSession() {
         AuthResponse response = authService.refreshSession();

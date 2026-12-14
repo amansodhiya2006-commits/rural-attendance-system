@@ -38,8 +38,10 @@ public class AuthService {
     private final JwtTokenProvider tokenProvider;
     private final PasswordEncoder passwordEncoder;
     private final GoogleTokenVerifierService googleTokenVerifierService;
+    private final EmailOtpService emailOtpService;
     private final SecureRandom secureRandom = new SecureRandom();
     private final Map<String, OtpEntry> otpStore = new ConcurrentHashMap<>();
+    private final Map<String, OtpEntry> emailOtpStore = new ConcurrentHashMap<>();
 
     @Value("${app.auth.allowed-email-domains:ruraledu.in,gmail.com,edu.in,gov.in}")
     private List<String> allowedEmailDomains;
@@ -51,12 +53,14 @@ public class AuthService {
                        UserRepository userRepository,
                        JwtTokenProvider tokenProvider,
                        PasswordEncoder passwordEncoder,
-                       GoogleTokenVerifierService googleTokenVerifierService) {
+                       GoogleTokenVerifierService googleTokenVerifierService,
+                       EmailOtpService emailOtpService) {
         this.authenticationManager = authenticationManager;
         this.userRepository = userRepository;
         this.tokenProvider = tokenProvider;
         this.passwordEncoder = passwordEncoder;
         this.googleTokenVerifierService = googleTokenVerifierService;
+        this.emailOtpService = emailOtpService;
     }
 
     public AuthResponse login(LoginRequest request) {
@@ -134,6 +138,84 @@ public class AuthService {
         return buildAuthResponse(user, jwt);
     }
 
+    public Map<String, Object> requestEmailOtp(EmailOtpRequest request) {
+        String email = request.getEmail().trim().toLowerCase();
+        validateEmailDomain(email);
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new BadRequestException("No active account is registered with email: " + email));
+
+        if (!Boolean.TRUE.equals(user.getActive())) {
+            throw new BadRequestException("Account is deactivated. Please contact the administrator.");
+        }
+
+        String otp = String.format("%06d", secureRandom.nextInt(1_000_000));
+        emailOtpStore.put(email, new OtpEntry(otp, System.currentTimeMillis() + OTP_TTL_MS, 0));
+
+        EmailOtpService.EmailDeliveryResult delivery = emailOtpService.sendOtpEmail(email, otp, user.getName(), 5);
+        if (!delivery.delivered() && !otpDemoMode) {
+            emailOtpStore.remove(email);
+            throw new BadRequestException("Unable to send OTP email via Nodemailer: " + delivery.detail());
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("maskedEmail", maskEmail(email));
+        response.put("expiresInSeconds", OTP_TTL_MS / 1000);
+        response.put("emailSent", delivery.delivered());
+        response.put("deliveryMethod", delivery.delivered() ? "NODEMAILER_SMTP" : "DEMO_FALLBACK");
+        if (!delivery.delivered() && otpDemoMode) {
+            response.put("demoOtp", otp);
+            response.put("notice", "SMTP not configured/reachable; using local Demo OTP mode.");
+        }
+        return response;
+    }
+
+    public AuthResponse verifyEmailOtp(EmailOtpVerifyRequest request) {
+        String email = request.getEmail().trim().toLowerCase();
+        validateEmailDomain(email);
+
+        OtpEntry entry = emailOtpStore.get(email);
+        if (entry == null) {
+            throw new BadRequestException("No active email OTP request found. Please request a new OTP.");
+        }
+        if (System.currentTimeMillis() > entry.expiresAt()) {
+            emailOtpStore.remove(email);
+            throw new BadRequestException("Email OTP has expired. Please request a new OTP.");
+        }
+        if (entry.attempts() >= MAX_OTP_ATTEMPTS) {
+            emailOtpStore.remove(email);
+            throw new BadRequestException("Too many incorrect OTP attempts. Please request a new OTP.");
+        }
+
+        if (!entry.otp().equals(request.getOtp().trim())) {
+            emailOtpStore.put(email, new OtpEntry(entry.otp(), entry.expiresAt(), entry.attempts() + 1));
+            throw new BadRequestException("Invalid OTP code. Please check and try again.");
+        }
+
+        emailOtpStore.remove(email);
+
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ResourceNotFoundException("Registered email account not found"));
+
+        if (!Boolean.TRUE.equals(user.getActive())) {
+            throw new BadRequestException("Account is deactivated. Please contact the administrator.");
+        }
+
+        String jwt = tokenProvider.generateTokenFromUsername(user.getUsername());
+        return buildAuthResponse(user, jwt);
+    }
+
+    private String maskEmail(String email) {
+        int atIndex = email.indexOf('@');
+        if (atIndex <= 1) return email;
+        String local = email.substring(0, atIndex);
+        String domain = email.substring(atIndex);
+        if (local.length() <= 2) {
+            return local.charAt(0) + "***" + domain;
+        }
+        return local.substring(0, 2) + "***" + domain;
+    }
+
     public AuthResponse loginWithGoogle(GoogleLoginRequest request) {
         GoogleTokenVerifierService.GoogleUserInfo googleUser = googleTokenVerifierService.verifyIdToken(request.getIdToken());
         validateEmailDomain(googleUser.email());
@@ -167,6 +249,7 @@ public class AuthService {
         config.put("googleClientId", googleTokenVerifierService.getGoogleClientId());
         config.put("allowedEmailDomains", allowedEmailDomains);
         config.put("otpDemoMode", otpDemoMode);
+        config.put("emailOtpEnabled", true);
         return config;
     }
 
