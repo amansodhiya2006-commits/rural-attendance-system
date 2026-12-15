@@ -1,14 +1,25 @@
 import api from './api';
 import { clearAuthorizedCaches } from '../offline/offlineStorage';
+import {
+  saveOfflineUserCredentials,
+  verifyOfflineLogin,
+  restoreUserOfflineSnapshot
+} from '../offline/offlineAuth';
 
 const TOKEN_KEY = 'rural_auth_token';
 const USER_KEY = 'rural_auth_user';
 
+function isNetworkOrOfflineError(err) {
+  const status = err?.status;
+  return !navigator.onLine || !status || status === 503 || status === 502 || status === 504;
+}
+
 async function persistSession(authData) {
   if (authData && authData.token) {
     const previous = authService.getCurrentUser();
-    if (previous && Number(previous.id) !== Number(authData.id)) {
+    if (!previous || Number(previous.id) !== Number(authData.id)) {
       await clearAuthorizedCaches().catch(() => {});
+      await restoreUserOfflineSnapshot(authData.id).catch(() => {});
     }
     localStorage.setItem(TOKEN_KEY, authData.token);
     localStorage.setItem(USER_KEY, JSON.stringify(authData));
@@ -22,11 +33,29 @@ export const authService = {
   },
 
   async login(username, password) {
-    const res = await api.post('/auth/login', { username, password });
-    if (res.success && res.data) {
-      await persistSession(res.data);
+    if (navigator.onLine) {
+      try {
+        const res = await api.post('/auth/login', { username, password });
+        if (res.success && res.data) {
+          await saveOfflineUserCredentials(res.data, password).catch(() => {});
+          await persistSession(res.data);
+          return res.data;
+        }
+      } catch (err) {
+        if (!isNetworkOrOfflineError(err)) {
+          throw err;
+        }
+        console.warn('Server unreachable during login, checking offline credential cache:', err?.message);
+      }
     }
-    return res.data;
+
+    const offlineSession = await verifyOfflineLogin(username, password);
+    await persistSession(offlineSession);
+    await restoreUserOfflineSnapshot(offlineSession.id);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('rural-offline-cache-updated'));
+    }
+    return offlineSession;
   },
 
   async requestMobileOtp(phoneNumber) {
@@ -37,6 +66,7 @@ export const authService = {
   async verifyMobileOtp(phoneNumber, otp) {
     const res = await api.post('/auth/mobile/verify-otp', { phoneNumber, otp });
     if (res.success && res.data) {
+      await saveOfflineUserCredentials(res.data, null).catch(() => {});
       await persistSession(res.data);
     }
     return res.data;
@@ -50,6 +80,7 @@ export const authService = {
   async verifyEmailOtp(email, otp) {
     const res = await api.post('/auth/email/verify-otp', { email, otp });
     if (res.success && res.data) {
+      await saveOfflineUserCredentials(res.data, null).catch(() => {});
       await persistSession(res.data);
     }
     return res.data;
@@ -58,6 +89,7 @@ export const authService = {
   async loginWithGoogle(idToken) {
     const res = await api.post('/auth/google', { idToken });
     if (res.success && res.data) {
+      await saveOfflineUserCredentials(res.data, null).catch(() => {});
       await persistSession(res.data);
     }
     return res.data;

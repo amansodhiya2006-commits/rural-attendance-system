@@ -14,10 +14,13 @@ import {
   QrCode,
   Database,
   FileSpreadsheet,
-  Mail
+  Mail,
+  WifiOff
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { authService } from '../services/authService';
+import { getCachedOfflineUsersSummary } from '../offline/offlineAuth';
 import {
   validateIndianMobile,
   validateDigitsOnly,
@@ -56,10 +59,18 @@ export default function Login() {
   const [errorMessage, setErrorMessage] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [offlineUsers, setOfflineUsers] = useState([]);
 
   const googleBtnRef = useRef(null);
   const { login, loginWithMobileOtp, loginWithEmailOtp, loginWithGoogle, isAuthenticated } = useAuth();
+  const { isOnline } = useNetworkStatus();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    getCachedOfflineUsersSummary()
+      .then((list) => setOfflineUsers(list || []))
+      .catch(() => {});
+  }, [isOnline]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -381,6 +392,28 @@ export default function Login() {
                 Access classes, mark attendance, and manage synchronization.
               </p>
             </div>
+
+            {/* Offline Mode Notice & Cached Accounts Info */}
+            {!isOnline && (
+              <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs space-y-1">
+                <div className="flex items-center gap-2 font-bold">
+                  <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Offline Mode Active</span>
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  You can sign in with <strong>Password</strong> for any account that previously signed in online on this device.
+                </p>
+                {offlineUsers.filter((u) => u.canOfflineLogin).length > 0 && (
+                  <p className="text-[11px] text-amber-800 font-medium">
+                    Offline ready on this device:{' '}
+                    {offlineUsers
+                      .filter((u) => u.canOfflineLogin)
+                      .map((u) => `${u.username} (${u.classesCount} classes, ${u.studentsCount} students)`)
+                      .join(' • ')}
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Session Expiry Banner */}
             {sessionExpired && (

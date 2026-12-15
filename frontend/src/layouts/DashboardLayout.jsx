@@ -5,17 +5,24 @@ import Sidebar from '../components/common/Sidebar';
 import OfflineBanner from '../components/common/OfflineBanner';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
-import { preloadAuthorizedOfflineData } from '../offline/offlinePreloader';
+import {
+  preloadAuthorizedOfflineData,
+  ensureOfflineSnapshotLoaded
+} from '../offline/offlinePreloader';
 
 export default function DashboardLayout() {
   const { user, isAuthenticated, loading } = useAuth();
   const { isOnline } = useNetworkStatus();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // Automatically cache authorized classes and enrolled students whenever authenticated & online
+  // Automatically cache authorized classes and enrolled students whenever authenticated & online,
+  // or restore from the user's saved offline snapshot when offline.
   useEffect(() => {
-    if (isAuthenticated && isOnline) {
+    if (!isAuthenticated || !user?.id) return;
+    if (isOnline) {
       preloadAuthorizedOfflineData();
+    } else {
+      ensureOfflineSnapshotLoaded(user.id);
     }
   }, [isAuthenticated, isOnline, user?.id]);
 
