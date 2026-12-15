@@ -1,13 +1,23 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
 import Navbar from '../components/common/Navbar';
 import Sidebar from '../components/common/Sidebar';
 import OfflineBanner from '../components/common/OfflineBanner';
 import { useAuth } from '../hooks/useAuth';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { preloadAuthorizedOfflineData } from '../offline/offlinePreloader';
 
 export default function DashboardLayout() {
-  const { isAuthenticated, loading } = useAuth();
+  const { user, isAuthenticated, loading } = useAuth();
+  const { isOnline } = useNetworkStatus();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Automatically cache authorized classes and enrolled students whenever authenticated & online
+  useEffect(() => {
+    if (isAuthenticated && isOnline) {
+      preloadAuthorizedOfflineData();
+    }
+  }, [isAuthenticated, isOnline, user?.id]);
 
   if (loading) {
     return (

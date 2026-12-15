@@ -116,7 +116,7 @@ export default function AttendanceCorrection() {
       setModalError('Please provide a clear reason (at least 3 characters) for this correction.');
       return;
     }
-    if (!selectedRecord?.recordId) {
+    if (!selectedRecord?.recordId && !selectedRecord?.clientOperationId) {
       setModalError('No attendance record exists yet for this student. Take attendance first.');
       return;
     }
@@ -332,8 +332,12 @@ export default function AttendanceCorrection() {
                     <td className="px-5 py-3 text-right">
                       <button
                         onClick={() => openCorrectionModal(r)}
-                        disabled={!r.recordId}
-                        title={!r.recordId ? 'Record attendance in Take Attendance first' : 'Correct student attendance'}
+                        disabled={!r.recordId && !r.clientOperationId}
+                        title={
+                          !r.recordId && !r.clientOperationId
+                            ? 'Record attendance in Take Attendance first'
+                            : 'Correct student attendance'
+                        }
                         className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded font-semibold text-[11px] transition disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Edit3 className="w-3.5 h-3.5" />

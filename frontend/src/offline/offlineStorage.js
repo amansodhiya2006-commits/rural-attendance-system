@@ -36,6 +36,17 @@ export async function cacheStudents(students) {
   await setMeta('students_cached_at', new Date().toISOString());
 }
 
+export async function replaceCachedStudents(students) {
+  const db = await getDb();
+  const tx = db.transaction('cached_students', 'readwrite');
+  await tx.store.clear();
+  for (const s of students) {
+    await tx.store.put(s);
+  }
+  await tx.done;
+  await setMeta('students_cached_at', new Date().toISOString());
+}
+
 export async function getAllCachedStudents(query = '', activeOnly = null) {
   const db = await getDb();
   const all = await db.getAll('cached_students');

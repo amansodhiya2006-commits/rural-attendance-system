@@ -14,9 +14,12 @@ import {
 import { classService } from '../services/classService';
 import { attendanceService } from '../services/attendanceService';
 import { useAuth } from '../hooks/useAuth';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { getCachedStudentsByClass } from '../offline/offlineStorage';
 
 export default function AttendanceSession() {
   const { user } = useAuth();
+  const { isOnline } = useNetworkStatus();
   const navigate = useNavigate();
 
   const [classes, setClasses] = useState([]);
@@ -36,9 +39,21 @@ export default function AttendanceSession() {
       setIsLoading(true);
       try {
         const data = await classService.getAssignedClasses();
-        setClasses(data || []);
-        if (data && data.length > 0) {
-          setSelectedClassId(data[0].id);
+        const enriched = await Promise.all(
+          (data || []).map(async (cls) => {
+            if (cls.studentCount !== undefined && cls.studentCount !== null && isOnline) {
+              return cls;
+            }
+            const cachedStudents = await getCachedStudentsByClass(cls.id).catch(() => []);
+            return {
+              ...cls,
+              studentCount: cls.studentCount ?? cachedStudents.length,
+            };
+          })
+        );
+        setClasses(enriched);
+        if (enriched.length > 0 && !selectedClassId) {
+          setSelectedClassId(enriched[0].id);
         }
       } catch (err) {
         setErrorMessage(err.message || 'Failed to load assigned classes');
@@ -47,7 +62,10 @@ export default function AttendanceSession() {
       }
     }
     fetchClasses();
-  }, []);
+    const handleCacheUpdate = () => fetchClasses();
+    window.addEventListener('rural-offline-cache-updated', handleCacheUpdate);
+    return () => window.removeEventListener('rural-offline-cache-updated', handleCacheUpdate);
+  }, [isOnline]);
 
   const handleStartSession = async (e) => {
     e.preventDefault();
@@ -105,6 +123,15 @@ export default function AttendanceSession() {
           Select class, date, and method to begin taking student attendance
         </p>
       </div>
+
+      {!isOnline && (
+        <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-lg flex items-center gap-2">
+          <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            Offline Mode: Showing {classes.length} cached class(es) from your device. Attendance will save locally and sync automatically when internet returns.
+          </span>
+        </div>
+      )}
 
       {errorMessage && (
         <div className="p-3 bg-red-50 border border-red-200 text-red-800 text-xs rounded-lg flex items-center gap-2">

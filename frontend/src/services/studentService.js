@@ -1,6 +1,7 @@
 import api from './api';
 import {
   cacheStudents,
+  replaceCachedStudents,
   getAllCachedStudents,
   getCachedStudentsByClass,
   getCachedStudentById,
@@ -17,7 +18,11 @@ export const studentService = {
         if (activeOnly !== null) url += `activeOnly=${activeOnly}&`;
         const res = await api.get(url);
         if (res.data) {
-          await cacheStudents(res.data);
+          if (!classId && !query && activeOnly === true) {
+            await replaceCachedStudents(res.data);
+          } else {
+            await cacheStudents(res.data);
+          }
           return res.data;
         }
       } catch (err) {
@@ -83,16 +88,25 @@ export const studentService = {
 
   async createStudent(data) {
     const res = await api.post('/students', data);
+    if (res.data) {
+      await cacheStudents([res.data]).catch(() => {});
+    }
     return res.data;
   },
 
   async updateStudent(id, data) {
     const res = await api.put(`/students/${id}`, data);
+    if (res.data) {
+      await cacheStudents([res.data]).catch(() => {});
+    }
     return res.data;
   },
 
   async toggleStudentActive(id) {
     const res = await api.patch(`/students/${id}/toggle-active`);
+    if (res.data) {
+      await cacheStudents([res.data]).catch(() => {});
+    }
     return res.data;
   },
 

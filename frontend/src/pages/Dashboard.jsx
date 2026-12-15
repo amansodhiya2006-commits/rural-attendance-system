@@ -105,6 +105,13 @@ export default function Dashboard() {
 
   useEffect(() => {
     fetchStats();
+    const handleCacheUpdate = () => {
+      if (!navigator.onLine) {
+        fetchStats();
+      }
+    };
+    window.addEventListener('rural-offline-cache-updated', handleCacheUpdate);
+    return () => window.removeEventListener('rural-offline-cache-updated', handleCacheUpdate);
   }, [isOnline]);
 
   return (

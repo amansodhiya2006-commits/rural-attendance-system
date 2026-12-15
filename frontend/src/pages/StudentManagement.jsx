@@ -19,6 +19,7 @@ import { studentService } from '../services/studentService';
 import { classService } from '../services/classService';
 import { attendanceService } from '../services/attendanceService';
 import { useAuth } from '../hooks/useAuth';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import StatusBadge from '../components/common/StatusBadge';
 import {
   validateAdmissionNumber,
@@ -29,6 +30,7 @@ import {
 
 export default function StudentManagement() {
   const { isAdmin } = useAuth();
+  const { isOnline } = useNetworkStatus();
   const [students, setStudents] = useState([]);
   const [classes, setClasses] = useState([]);
   const [selectedClassId, setSelectedClassId] = useState('');
@@ -78,7 +80,10 @@ export default function StudentManagement() {
 
   useEffect(() => {
     loadData();
-  }, [selectedClassId]);
+    const handleCacheUpdate = () => loadData();
+    window.addEventListener('rural-offline-cache-updated', handleCacheUpdate);
+    return () => window.removeEventListener('rural-offline-cache-updated', handleCacheUpdate);
+  }, [selectedClassId, isOnline]);
 
   const handleSearch = (e) => {
     e.preventDefault();
