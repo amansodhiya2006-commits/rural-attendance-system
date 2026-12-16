@@ -12,12 +12,15 @@ import {
   AlertCircle,
   Eye,
   Filter,
-  History
+  History,
+  Upload,
+  FileSpreadsheet
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { studentService } from '../services/studentService';
 import { classService } from '../services/classService';
 import { attendanceService } from '../services/attendanceService';
+import { parseCsvText, getCsvField } from '../utils/csvParser';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import StatusBadge from '../components/common/StatusBadge';
@@ -56,6 +59,13 @@ export default function StudentManagement() {
   const [guardianName, setGuardianName] = useState('');
   const [guardianPhone, setGuardianPhone] = useState('');
   const [formError, setFormError] = useState('');
+
+  // CSV Import Modal State
+  const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
+  const [csvClassId, setCsvClassId] = useState('');
+  const [csvPreview, setCsvPreview] = useState(null);
+  const [csvError, setCsvError] = useState('');
+  const [csvImporting, setCsvImporting] = useState(false);
 
   const qrBadgeRef = useRef(null);
 
@@ -243,13 +253,27 @@ export default function StudentManagement() {
         </div>
 
         {isAdmin && (
-          <button
-            onClick={openCreateModal}
-            className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition self-start sm:self-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add New Student</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              onClick={() => {
+                setCsvError('');
+                setCsvPreview(null);
+                setCsvClassId(selectedClassId || classes[0]?.id || '');
+                setIsCsvModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-sm transition"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Upload CSV</span>
+            </button>
+            <button
+              onClick={openCreateModal}
+              className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add New Student</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -714,6 +738,219 @@ export default function StudentManagement() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk CSV Student Import Modal */}
+      {isCsvModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Import Students from CSV File</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Columns supported: admissionNumber, fullName, gender, rollNumber, classId (or className/section), guardianName, guardianPhone
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCsvModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto text-xs flex-1">
+              {csvError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{csvError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Default Class (if classId missing in CSV)</label>
+                  <select
+                    value={csvClassId}
+                    onChange={(e) => setCsvClassId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold"
+                  >
+                    <option value="">-- Select Default Class --</option>
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.className} - Section {c.section}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Choose CSV File</span>
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setCsvError('');
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const { headers, rows } = parseCsvText(String(reader.result || ''));
+                          if (rows.length === 0) {
+                            setCsvError('The selected CSV file is empty or has no student rows.');
+                            setCsvPreview(null);
+                            return;
+                          }
+                          const mappedRows = rows.map((row) => {
+                            const admissionNumber = getCsvField(row, ['admissionNumber', 'admission_number', 'admNo', 'adm_no']);
+                            const fullName = getCsvField(row, ['fullName', 'full_name', 'studentName', 'name']);
+                            const genderVal = getCsvField(row, ['gender']) || 'Male';
+                            const rollNumberVal = getCsvField(row, ['rollNumber', 'roll_number', 'roll']);
+                            const classIdRaw = getCsvField(row, ['classId', 'class_id']);
+                            const classNameRaw = getCsvField(row, ['className', 'class_name', 'class']);
+                            const sectionRaw = getCsvField(row, ['section']);
+                            const guardianNameVal = getCsvField(row, ['guardianName', 'guardian_name', 'parentName']);
+                            const guardianPhoneVal = getCsvField(row, ['guardianPhone', 'guardian_phone', 'phone', 'mobile']);
+
+                            let resolvedClassId = classIdRaw ? Number(classIdRaw) : null;
+                            if (!resolvedClassId && classNameRaw) {
+                              const matchCls = classes.find(
+                                (c) =>
+                                  c.className.toLowerCase() === classNameRaw.toLowerCase() &&
+                                  (!sectionRaw || c.section.toLowerCase() === sectionRaw.toLowerCase())
+                              );
+                              if (matchCls) resolvedClassId = matchCls.id;
+                            }
+
+                            return {
+                              raw: row,
+                              payload: {
+                                admissionNumber,
+                                fullName,
+                                gender: genderVal,
+                                rollNumber: rollNumberVal,
+                                classId: resolvedClassId,
+                                guardianName: guardianNameVal,
+                                guardianPhone: guardianPhoneVal,
+                              },
+                            };
+                          });
+                          setCsvPreview({ fileName: file.name, headers, rows: mappedRows });
+                        };
+                        reader.readAsText(file);
+                      }}
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sampleCsv = [
+                        'admissionNumber,fullName,gender,rollNumber,guardianName,guardianPhone',
+                        'ADM-2026-901,Aarti Devi,Female,12,Ramesh Kumar,9811100901',
+                        'ADM-2026-902,Suresh Patel,Male,13,Mahesh Patel,9811100902',
+                      ].join('\n');
+                      const blob = new Blob([sampleCsv], { type: 'text/csv;charset=utf-8;' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'sample_students_import.csv';
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold"
+                  >
+                    Sample CSV
+                  </button>
+                </div>
+              </div>
+
+              {csvPreview && (
+                <div className="space-y-2">
+                  <div className="px-3 py-2 bg-slate-50 rounded-lg border border-slate-200 flex justify-between">
+                    <span>
+                      Previewing <strong>{csvPreview.fileName}</strong> — Showing all <strong>{csvPreview.rows.length}</strong> row(s)
+                    </span>
+                  </div>
+                  <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-[45vh]">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-slate-100 text-slate-700 uppercase sticky top-0">
+                        <tr>
+                          <th className="px-3 py-2">#</th>
+                          {csvPreview.headers.map((h) => (
+                            <th key={h} className="px-3 py-2">{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {csvPreview.rows.map((entry, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50">
+                            <td className="px-3 py-2 text-slate-400">{idx + 1}</td>
+                            {csvPreview.headers.map((h) => (
+                              <td key={h} className="px-3 py-2 text-slate-800">{entry.raw[h] || '-'}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsCsvModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={csvImporting || !csvPreview || csvPreview.rows.length === 0 || !isOnline}
+                onClick={async () => {
+                  setCsvImporting(true);
+                  setCsvError('');
+                  try {
+                    const result = await studentService.importStudents(
+                      csvClassId || null,
+                      csvPreview.rows.map((r) => r.payload)
+                    );
+                    if (result.failedCount > 0 && result.importedCount === 0) {
+                      setCsvError(result.errors.join(' | '));
+                    } else {
+                      setIsCsvModalOpen(false);
+                      setSuccessMessage(
+                        `CSV Import complete: ${result.importedCount} imported${
+                          result.skippedCount ? `, ${result.skippedCount} skipped` : ''
+                        }${result.failedCount ? `, ${result.failedCount} failed` : ''}.`
+                      );
+                      if (result.errors && result.errors.length > 0) {
+                        setErrorMessage(`Some CSV rows had issues: ${result.errors.slice(0, 3).join('; ')}`);
+                      }
+                      await loadData();
+                    }
+                  } catch (err) {
+                    setCsvError(err.message || 'Failed to import CSV students');
+                  } finally {
+                    setCsvImporting(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
+              >
+                {csvImporting ? 'Importing...' : `Import ${csvPreview?.rows?.length || 0} Students`}
+              </button>
+            </div>
           </div>
         </div>
       )}

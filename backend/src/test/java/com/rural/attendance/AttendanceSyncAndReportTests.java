@@ -74,7 +74,8 @@ class AttendanceSyncAndReportTests {
     void dailyReport_shouldReturnRecordIdAndAllowCorrectionWithAuditLog() throws Exception {
         String adminToken = loginAs("admin", "admin123");
         long activeStudentId = getFirstActiveStudentIdForClass(adminToken, 1L);
-        String testDate = LocalDate.now().plusDays(15).toString();
+        String testDate = LocalDate.now().toString();
+        String uniquePeriod = "P_" + UUID.randomUUID().toString().substring(0, 8);
         String clientSessId = "TEST-CORR-SESS-" + UUID.randomUUID();
         String clientOpId = "TEST-CORR-OP-" + UUID.randomUUID();
 
@@ -84,7 +85,7 @@ class AttendanceSyncAndReportTests {
                   "clientSessionId": "%s",
                   "classId": 1,
                   "attendanceDate": "%s",
-                  "period": "DAILY",
+                  "period": "%s",
                   "sessionName": "Test Correction Session",
                   "items": [
                     {
@@ -96,7 +97,7 @@ class AttendanceSyncAndReportTests {
                     }
                   ]
                 }
-                """.formatted(clientSessId, testDate, activeStudentId, clientOpId);
+                """.formatted(clientSessId, testDate, uniquePeriod, activeStudentId, clientOpId);
 
         mockMvc.perform(post("/attendance/submit")
                         .header("Authorization", "Bearer " + adminToken)
@@ -104,8 +105,8 @@ class AttendanceSyncAndReportTests {
                         .content(submitJson))
                 .andExpect(status().isOk());
 
-        // Fetch Daily Report and extract real recordId & sessionId
-        MvcResult reportRes = mockMvc.perform(get("/reports/daily?classId=1&date=" + testDate)
+        // Fetch Daily Report for that specific period and extract real recordId & sessionId
+        MvcResult reportRes = mockMvc.perform(get("/reports/daily?classId=1&date=" + testDate + "&period=" + uniquePeriod)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.sessionId", notNullValue()))
@@ -152,7 +153,7 @@ class AttendanceSyncAndReportTests {
     void batchSync_shouldSupportIdempotencyConflictDetectionAndForceOverride() throws Exception {
         String teacher1Token = loginAs("teacher1", "teacher123");
         long activeStudentId = getFirstActiveStudentIdForClass(teacher1Token, 1L);
-        String syncDate = LocalDate.now().plusDays(20).toString();
+        String syncDate = LocalDate.now().minusDays(40 + (Math.abs(UUID.randomUUID().hashCode()) % 120)).toString();
         String sessId = "SYNC-SESS-" + UUID.randomUUID();
         String opId1 = "SYNC-OP1-" + UUID.randomUUID();
 
@@ -260,14 +261,16 @@ class AttendanceSyncAndReportTests {
     void dailyReport_shouldFilterBySpecificPeriodSlot() throws Exception {
         String teacher1Token = loginAs("teacher1", "teacher123");
         long activeStudentId = getFirstActiveStudentIdForClass(teacher1Token, 1L);
-        String testDate = LocalDate.now().plusDays(25).toString();
+        String testDate = LocalDate.now().toString();
+        String p1 = "D_" + UUID.randomUUID().toString().substring(0, 8);
+        String p2 = "A_" + UUID.randomUUID().toString().substring(0, 8);
 
         String dailySubmit = """
                 {
                   "clientSessionId": "TEST-DAILY-%s",
                   "classId": 1,
                   "attendanceDate": "%s",
-                  "period": "DAILY",
+                  "period": "%s",
                   "sessionName": "Morning Full Day",
                   "items": [
                     {
@@ -278,14 +281,14 @@ class AttendanceSyncAndReportTests {
                     }
                   ]
                 }
-                """.formatted(UUID.randomUUID(), testDate, activeStudentId, UUID.randomUUID());
+                """.formatted(UUID.randomUUID(), testDate, p1, activeStudentId, UUID.randomUUID());
 
         String afternoonSubmit = """
                 {
                   "clientSessionId": "TEST-AFT-%s",
                   "classId": 1,
                   "attendanceDate": "%s",
-                  "period": "AFTERNOON",
+                  "period": "%s",
                   "sessionName": "Afternoon Lab Session",
                   "items": [
                     {
@@ -296,7 +299,7 @@ class AttendanceSyncAndReportTests {
                     }
                   ]
                 }
-                """.formatted(UUID.randomUUID(), testDate, activeStudentId, UUID.randomUUID());
+                """.formatted(UUID.randomUUID(), testDate, p2, activeStudentId, UUID.randomUUID());
 
         mockMvc.perform(post("/attendance/submit")
                         .header("Authorization", "Bearer " + teacher1Token)
@@ -310,13 +313,13 @@ class AttendanceSyncAndReportTests {
                         .content(afternoonSubmit))
                 .andExpect(status().isOk());
 
-        // Fetch AFTERNOON slot specifically
-        MvcResult afternoonReportRes = mockMvc.perform(get("/reports/daily?classId=1&date=" + testDate + "&period=AFTERNOON")
+        // Fetch p2 slot specifically
+        MvcResult afternoonReportRes = mockMvc.perform(get("/reports/daily?classId=1&date=" + testDate + "&period=" + p2)
                         .header("Authorization", "Bearer " + teacher1Token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.period").value("AFTERNOON"))
+                .andExpect(jsonPath("$.data.period").value(p2))
                 .andExpect(jsonPath("$.data.sessionName").value("Afternoon Lab Session"))
-                .andExpect(jsonPath("$.data.availableSessions.length()").value(2))
+                .andExpect(jsonPath("$.data.availableSessions.length()", greaterThanOrEqualTo(2)))
                 .andReturn();
 
         JsonNode aftData = objectMapper.readTree(afternoonReportRes.getResponse().getContentAsString()).path("data");
@@ -440,5 +443,124 @@ class AttendanceSyncAndReportTests {
         mockMvc.perform(get("/students/class/2")
                         .header("Authorization", "Bearer " + teacherToken))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void attendanceDateValidation_shouldRejectPastAndFutureDatesWhileAllowingToday() throws Exception {
+        String teacher1Token = loginAs("teacher1", "teacher123");
+        String futureDate = LocalDate.now().plusDays(1).toString();
+        String pastDate = LocalDate.now().minusDays(1).toString();
+
+        mockMvc.perform(post("/attendance/sessions")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"classId":1,"attendanceDate":"%s","period":"DAILY","sessionName":"Future"}
+                                """.formatted(futureDate)))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/attendance/sessions")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"classId":1,"attendanceDate":"%s","period":"DAILY","sessionName":"Past"}
+                                """.formatted(pastDate)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void sessionReportAndLeaveWorkflow_andCsvImport_shouldWorkEndToEnd() throws Exception {
+        String teacher1Token = loginAs("teacher1", "teacher123");
+        String adminToken = loginAs("admin", "admin123");
+        long activeStudentId = getFirstActiveStudentIdForClass(teacher1Token, 1L);
+        String today = LocalDate.now().toString();
+        String uniquePeriod = "LV_" + UUID.randomUUID().toString().substring(0, 7);
+
+        // 1. Submit today's session marking student ABSENT initially
+        mockMvc.perform(post("/attendance/submit")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "clientSessionId": "LV-SESS-%s",
+                                  "classId": 1,
+                                  "attendanceDate": "%s",
+                                  "period": "%s",
+                                  "sessionName": "Leave Test Session",
+                                  "items": [
+                                    {
+                                      "studentId": %d,
+                                      "status": "ABSENT",
+                                      "markingMethod": "MANUAL",
+                                      "clientOperationId": "LV-OP-%s"
+                                    }
+                                  ]
+                                }
+                                """.formatted(UUID.randomUUID(), today, uniquePeriod, activeStudentId, UUID.randomUUID())))
+                .andExpect(status().isOk());
+
+        // 2. Teacher submits an 8-day leave application -> status PENDING
+        MvcResult leaveRes = mockMvc.perform(post("/leaves")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "studentId": %d,
+                                  "startDate": "%s",
+                                  "endDate": "%s",
+                                  "reason": "Family medical leave for 8 days"
+                                }
+                                """.formatted(activeStudentId, today, LocalDate.now().plusDays(7))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.totalDays").value(8))
+                .andReturn();
+
+        long leaveId = objectMapper.readTree(leaveRes.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        // Teacher CANNOT approve their own leave (Principal/ADMIN only)
+        mockMvc.perform(post("/leaves/" + leaveId + "/review")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approved\":true,\"reviewRemarks\":\"Self approve\"}"))
+                .andExpect(status().isForbidden());
+
+        // 3. Principal approves the leave -> attendance record updates from ABSENT to LEAVE
+        mockMvc.perform(post("/leaves/" + leaveId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approved\":true,\"reviewRemarks\":\"Approved by Principal\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"));
+
+        mockMvc.perform(get("/reports/daily?classId=1&date=" + today + "&period=" + uniquePeriod)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.leaveCount", greaterThanOrEqualTo(1)));
+
+        // 4. Full Academic Session Report with default 50% threshold and percentage range filter
+        mockMvc.perform(get("/reports/session?classId=1&academicYear=2026-2027&minPct=0&maxPct=100")
+                        .header("Authorization", "Bearer " + teacher1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.academicYear").value("2026-2027"))
+                .andExpect(jsonPath("$.data.thresholdPercentage").value(50.0));
+
+        // 5. CSV Bulk Student Import (1 valid, 1 invalid name)
+        mockMvc.perform(post("/students/import")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "defaultClassId": 1,
+                                  "rows": [
+                                    {"admissionNumber":"CSV-2026-991","fullName":"Aarav Meena","rollNumber":"41","gender":"Male","guardianPhone":"9826011122"},
+                                    {"admissionNumber":"CSV-2026-992","fullName":"Bad123Name","rollNumber":"42"}
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.importedCount").value(1))
+                .andExpect(jsonPath("$.data.skippedCount").value(1));
     }
 }

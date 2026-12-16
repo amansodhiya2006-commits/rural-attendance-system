@@ -3,6 +3,8 @@ package com.rural.attendance.controller;
 import com.rural.attendance.dto.ApiResponse;
 import com.rural.attendance.dto.CreateStudentRequest;
 import com.rural.attendance.dto.StudentDto;
+import com.rural.attendance.dto.StudentImportRequest;
+import com.rural.attendance.dto.StudentImportResultDto;
 import com.rural.attendance.entity.User;
 import com.rural.attendance.service.AuthService;
 import com.rural.attendance.service.StudentService;
@@ -56,6 +58,17 @@ public class StudentController {
         User currentUser = authService.getCurrentAuthenticatedUser();
         StudentDto student = studentService.getStudentByQrUuid(qrCodeUuid, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(student));
+    }
+
+    @PostMapping("/import")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<StudentImportResultDto>> importStudents(
+            @RequestBody StudentImportRequest request) {
+        StudentImportResultDto result = studentService.importStudents(request);
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Imported " + result.getImportedCount() + " student(s), skipped " + result.getSkippedCount(),
+                result
+        ));
     }
 
     @PostMapping

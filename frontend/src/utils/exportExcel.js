@@ -21,6 +21,8 @@ export function exportDailyReportToExcel(report) {
 }
 
 export function exportMonthlyReportToExcel(report) {
+  const threshold = report.thresholdPercentage ?? 50;
+  const isSession = Boolean(report.academicYear) || report.month === 0;
   const rows = (report.studentSummaries || []).map((s, idx) => ({
     'S.No': idx + 1,
     'Admission Number': s.admissionNumber,
@@ -31,11 +33,14 @@ export function exportMonthlyReportToExcel(report) {
     'Leave Days': s.leaveDays,
     'Total Conducted': s.totalSessions,
     'Attendance %': s.attendancePercentage,
-    'Below Threshold Alert': s.belowThreshold ? 'YES (< 75%)' : 'NO',
+    'Below Threshold Alert': s.belowThreshold ? `YES (< ${threshold}%)` : 'NO',
   }));
 
   const worksheet = XLSX.utils.json_to_sheet(rows);
   const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'Monthly Attendance');
-  XLSX.writeFile(workbook, `Monthly_Attendance_${report.className}_${report.section}_${report.year}_${report.month}.xlsx`);
+  XLSX.utils.book_append_sheet(workbook, worksheet, isSession ? 'Session Attendance' : 'Monthly Attendance');
+  const fileSuffix = isSession
+    ? `Session_${(report.academicYear || `${report.year}-${report.year + 1}`).replace(/[^a-zA-Z0-9_-]/g, '_')}`
+    : `${report.year}_${report.month}`;
+  XLSX.writeFile(workbook, `Attendance_${report.className}_${report.section}_${fileSuffix}.xlsx`);
 }

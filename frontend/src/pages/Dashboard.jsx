@@ -15,9 +15,14 @@ import {
   Wifi,
   WifiOff,
   PlusCircle,
-  ArrowRight
+  ArrowRight,
+  CalendarDays,
+  CheckCircle2,
+  Paperclip,
+  X
 } from 'lucide-react';
 import { reportService } from '../services/reportService';
+import { leaveService } from '../services/leaveService';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import StatusBadge from '../components/common/StatusBadge';
@@ -34,6 +39,20 @@ export default function Dashboard() {
 
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [pendingLeaves, setPendingLeaves] = useState([]);
+  const [leaveReviewNote, setLeaveReviewNote] = useState('');
+  const [leaveActionError, setLeaveActionError] = useState('');
+  const [previewAttachment, setPreviewAttachment] = useState(null);
+
+  const fetchPendingLeaves = async () => {
+    if (!isAdmin || !navigator.onLine) return;
+    try {
+      const list = await leaveService.getLeaves('PENDING');
+      setPendingLeaves(list || []);
+    } catch (err) {
+      console.warn('Could not load pending leave requests:', err);
+    }
+  };
 
   const fetchStats = async () => {
     setLoading(true);
@@ -41,6 +60,9 @@ export default function Dashboard() {
       try {
         const data = await reportService.getDashboardStats();
         setStats(data);
+        if (isAdmin) {
+          fetchPendingLeaves();
+        }
         setLoading(false);
         return;
       } catch (err) {
@@ -50,7 +72,7 @@ export default function Dashboard() {
 
     // Offline stats calculation from real local IndexedDB stores (never invented numbers)
     try {
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = new Date().toLocaleDateString('en-CA');
       const [classes, students, localSessions, localRecords] = await Promise.all([
         getCachedClasses(),
         getAllCachedStudents('', true),
@@ -324,6 +346,113 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* Principal Pending Leave Approvals */}
+      {isAdmin && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-amber-50/50">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="w-4 h-4 text-amber-600" />
+              <h3 className="text-sm font-bold text-slate-900">
+                Pending Student Leave Approvals ({pendingLeaves.length})
+              </h3>
+            </div>
+            <Link to="/attendance/leaves" className="text-xs text-blue-600 font-semibold hover:underline">
+              Open Leave Center
+            </Link>
+          </div>
+
+          {leaveActionError && (
+            <div className="mx-5 mt-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
+              {leaveActionError}
+            </div>
+          )}
+
+          <div className="divide-y divide-slate-100">
+            {pendingLeaves.length === 0 ? (
+              <div className="px-5 py-6 text-center text-xs text-slate-400">
+                No pending student leave applications awaiting Principal approval.
+              </div>
+            ) : (
+              pendingLeaves.map((lv) => (
+                <div key={lv.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-900">{lv.studentName}</span>
+                      <span className="text-[11px] font-mono text-slate-500">({lv.admissionNumber})</span>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                        {lv.totalDays} days ({lv.startDate} to {lv.endDate})
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      {lv.className} - Sec {lv.section} • Submitted by <strong>{lv.submittedByName}</strong>
+                    </p>
+                    <p className="text-xs text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-100">
+                      {lv.reason}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {lv.hasAttachment && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const att = await leaveService.getLeaveAttachment(lv.id);
+                            setPreviewAttachment({ ...att, studentName: lv.studentName });
+                          } catch (err) {
+                            setLeaveActionError(err.message || 'Unable to load leave attachment');
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                        <span>View Application</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setLeaveActionError('');
+                        try {
+                          await leaveService.reviewLeave(lv.id, true, leaveReviewNote || 'Approved by Principal');
+                          await fetchPendingLeaves();
+                          fetchStats();
+                        } catch (err) {
+                          setLeaveActionError(err.message || 'Approval failed');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Approve</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setLeaveActionError('');
+                        try {
+                          await leaveService.reviewLeave(lv.id, false, leaveReviewNote || 'Rejected; attendance stays Absent');
+                          await fetchPendingLeaves();
+                          fetchStats();
+                        } catch (err) {
+                          setLeaveActionError(err.message || 'Rejection failed');
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>Reject</span>
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Recent Sessions Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
@@ -380,6 +509,44 @@ export default function Dashboard() {
           </table>
         </div>
       </div>
+
+      {/* Attachment Preview Modal */}
+      {previewAttachment && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-slate-200">
+            <div className="px-5 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+              <h4 className="text-sm font-bold text-slate-900">
+                Leave Application — {previewAttachment.studentName}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setPreviewAttachment(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 max-h-[75vh] overflow-auto flex flex-col items-center gap-3">
+              {previewAttachment.mimeType?.startsWith('image/') ? (
+                <img
+                  src={`data:${previewAttachment.mimeType};base64,${previewAttachment.base64Data}`}
+                  alt={previewAttachment.fileName}
+                  className="max-w-full max-h-[60vh] rounded-lg shadow"
+                />
+              ) : (
+                <p className="text-xs text-slate-700">{previewAttachment.fileName}</p>
+              )}
+              <a
+                href={`data:${previewAttachment.mimeType};base64,${previewAttachment.base64Data}`}
+                download={previewAttachment.fileName}
+                className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold"
+              >
+                Download Attachment
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

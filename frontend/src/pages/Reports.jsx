@@ -29,22 +29,47 @@ const PERIOD_LABELS = {
 
 const STANDARD_PERIODS = ['DAILY', 'MORNING', 'AFTERNOON', 'PERIOD_1', 'PERIOD_2'];
 
+const RANGE_PRESETS = [
+  { label: 'All Students (0-100%)', min: '', max: '' },
+  { label: '0-10%', min: 0, max: 10 },
+  { label: '10-20%', min: 10, max: 20 },
+  { label: '20-30%', min: 20, max: 30 },
+  { label: '30-40%', min: 30, max: 40 },
+  { label: '40-50%', min: 40, max: 50 },
+  { label: '50-60%', min: 50, max: 60 },
+  { label: '60-70%', min: 60, max: 70 },
+  { label: '70-80%', min: 70, max: 80 },
+  { label: '80-90%', min: 80, max: 90 },
+  { label: '90-100%', min: 90, max: 100 },
+];
+
+const getDefaultAcademicYear = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  // Indian academic year starts April (month 4)
+  return now.getMonth() + 1 >= 4 ? `${y}-${y + 1}` : `${y - 1}-${y}`;
+};
+
 export default function Reports() {
-  const [reportType, setReportType] = useState('DAILY'); // 'DAILY' or 'MONTHLY'
+  const [reportType, setReportType] = useState('DAILY'); // 'DAILY', 'MONTHLY', or 'SESSION'
   const [classes, setClasses] = useState([]);
   const [selectedClassId, setSelectedClassId] = useState('');
 
   // Daily Filters
   const [dailyDate, setDailyDate] = useState(
-    () => new Date().toISOString().split('T')[0]
+    () => new Date().toLocaleDateString('en-CA')
   );
   const [dailyPeriod, setDailyPeriod] = useState('');
 
-  // Monthly Filters
+  // Monthly & Session Filters
   const currentDate = new Date();
   const [selectedYear, setSelectedYear] = useState(currentDate.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(currentDate.getMonth() + 1);
-  const [threshold, setThreshold] = useState(75.0);
+  const [academicYear, setAcademicYear] = useState(getDefaultAcademicYear);
+  const [threshold, setThreshold] = useState(50.0);
+  const [minPct, setMinPct] = useState('');
+  const [maxPct, setMaxPct] = useState('');
+  const [selectedBucket, setSelectedBucket] = useState('ALL');
 
   // Report Data
   const [dailyReport, setDailyReport] = useState(null);
@@ -75,12 +100,23 @@ export default function Reports() {
       if (reportType === 'DAILY') {
         const data = await reportService.getDailyReport(selectedClassId, dailyDate, dailyPeriod);
         setDailyReport(data);
-      } else {
+      } else if (reportType === 'MONTHLY') {
         const data = await reportService.getMonthlyReport(
           selectedClassId,
           selectedYear,
           selectedMonth,
-          threshold
+          threshold,
+          minPct === '' ? null : Number(minPct),
+          maxPct === '' ? null : Number(maxPct)
+        );
+        setMonthlyReport(data);
+      } else {
+        const data = await reportService.getSessionReport(
+          selectedClassId,
+          academicYear,
+          threshold,
+          minPct === '' ? null : Number(minPct),
+          maxPct === '' ? null : Number(maxPct)
         );
         setMonthlyReport(data);
       }
@@ -93,12 +129,12 @@ export default function Reports() {
 
   useEffect(() => {
     generateReport();
-  }, [reportType, selectedClassId, dailyDate, dailyPeriod, selectedYear, selectedMonth, threshold]);
+  }, [reportType, selectedClassId, dailyDate, dailyPeriod, selectedYear, selectedMonth, academicYear, threshold, minPct, maxPct]);
 
   const handleExportPdf = () => {
     if (reportType === 'DAILY' && dailyReport) {
       exportDailyReportToPdf(dailyReport);
-    } else if (reportType === 'MONTHLY' && monthlyReport) {
+    } else if ((reportType === 'MONTHLY' || reportType === 'SESSION') && monthlyReport) {
       exportMonthlyReportToPdf(monthlyReport);
     }
   };
@@ -106,7 +142,7 @@ export default function Reports() {
   const handleExportExcel = () => {
     if (reportType === 'DAILY' && dailyReport) {
       exportDailyReportToExcel(dailyReport);
-    } else if (reportType === 'MONTHLY' && monthlyReport) {
+    } else if ((reportType === 'MONTHLY' || reportType === 'SESSION') && monthlyReport) {
       exportMonthlyReportToExcel(monthlyReport);
     }
   };
@@ -118,11 +154,11 @@ export default function Reports() {
         <div>
           <h2 className="text-xl font-bold text-slate-900">Attendance Reports & Analytics</h2>
           <p className="text-xs text-slate-500 mt-1">
-            Generate verifiable daily and monthly attendance audits with PDF and Excel export
+            Generate verifiable daily, monthly, and full academic session attendance audits with PDF and Excel export
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto bg-slate-200/60 p-1 rounded-xl">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto bg-slate-200/60 p-1 rounded-xl">
           <button
             onClick={() => setReportType('DAILY')}
             className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${
@@ -142,6 +178,16 @@ export default function Reports() {
             }`}
           >
             Monthly Summary
+          </button>
+          <button
+            onClick={() => setReportType('SESSION')}
+            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+              reportType === 'SESSION'
+                ? 'bg-white text-blue-700 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Full Session ({academicYear})
           </button>
         </div>
       </div>
@@ -203,38 +249,57 @@ export default function Reports() {
           </>
         ) : (
           <>
-            <div>
-              <label className="block text-slate-500 font-semibold mb-1">Month</label>
-              <select
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold"
-              >
-                {[
-                  'January', 'February', 'March', 'April', 'May', 'June',
-                  'July', 'August', 'September', 'October', 'November', 'December'
-                ].map((m, idx) => (
-                  <option key={m} value={idx + 1}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {reportType === 'MONTHLY' ? (
+              <>
+                <div>
+                  <label className="block text-slate-500 font-semibold mb-1">Month</label>
+                  <select
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold"
+                  >
+                    {[
+                      'January', 'February', 'March', 'April', 'May', 'June',
+                      'July', 'August', 'September', 'October', 'November', 'December'
+                    ].map((m, idx) => (
+                      <option key={m} value={idx + 1}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div>
-              <label className="block text-slate-500 font-semibold mb-1">Year</label>
-              <input
-                type="number"
-                min="2000"
-                max="2100"
-                value={selectedYear}
-                onChange={(e) => {
-                  const val = Math.max(2000, Math.min(2100, Number(e.target.value) || 2026));
-                  setSelectedYear(val);
-                }}
-                className="w-24 px-3 py-1 rounded-lg border border-slate-300 font-semibold"
-              />
-            </div>
+                <div>
+                  <label className="block text-slate-500 font-semibold mb-1">Year</label>
+                  <input
+                    type="number"
+                    min="2000"
+                    max="2100"
+                    value={selectedYear}
+                    onChange={(e) => {
+                      const val = Math.max(2000, Math.min(2100, Number(e.target.value) || 2026));
+                      setSelectedYear(val);
+                    }}
+                    className="w-24 px-3 py-1 rounded-lg border border-slate-300 font-semibold"
+                  />
+                </div>
+              </>
+            ) : (
+              <div>
+                <label className="block text-slate-500 font-semibold mb-1">Academic Session</label>
+                <select
+                  value={academicYear}
+                  onChange={(e) => setAcademicYear(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-800"
+                >
+                  {['2025-2026', '2026-2027', '2027-2028'].map((yr) => (
+                    <option key={yr} value={yr}>
+                      {yr} (Apr–Mar)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="block text-slate-500 font-semibold mb-1">
@@ -249,6 +314,63 @@ export default function Reports() {
                 }}
                 min="0"
                 max="100"
+                className="w-20 px-3 py-1 rounded-lg border border-slate-300 font-semibold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-500 font-semibold mb-1">
+                % Range Preset (10% Steps)
+              </label>
+              <select
+                value={selectedBucket}
+                onChange={(e) => {
+                  const label = e.target.value;
+                  setSelectedBucket(label);
+                  const found = RANGE_PRESETS.find((p) => p.label === label);
+                  if (found) {
+                    setMinPct(found.min === '' ? '' : String(found.min));
+                    setMaxPct(found.max === '' ? '' : String(found.max));
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 font-semibold text-slate-800"
+              >
+                {RANGE_PRESETS.map((p) => (
+                  <option key={p.label} value={p.label}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-slate-500 font-semibold mb-1">Custom Min %</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                placeholder="0"
+                value={minPct}
+                onChange={(e) => {
+                  setSelectedBucket('CUSTOM');
+                  setMinPct(e.target.value);
+                }}
+                className="w-20 px-3 py-1 rounded-lg border border-slate-300 font-semibold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-500 font-semibold mb-1">Custom Max %</label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                placeholder="100"
+                value={maxPct}
+                onChange={(e) => {
+                  setSelectedBucket('CUSTOM');
+                  setMaxPct(e.target.value);
+                }}
                 className="w-20 px-3 py-1 rounded-lg border border-slate-300 font-semibold"
               />
             </div>
@@ -351,18 +473,33 @@ export default function Reports() {
         </div>
       )}
 
-      {/* Monthly Report View */}
-      {reportType === 'MONTHLY' && monthlyReport && (
+      {/* Monthly or Full Session Report View */}
+      {(reportType === 'MONTHLY' || reportType === 'SESSION') && monthlyReport && (
         <div className="space-y-4">
-          {/* Monthly Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center">
+          {/* Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center">
             <div className="p-2 border-r border-slate-100">
               <div className="text-xl font-black text-slate-900">{monthlyReport.totalWorkingDays}</div>
-              <div className="text-[11px] text-slate-500 font-medium">Conducted Sessions in Month</div>
+              <div className="text-[11px] text-slate-500 font-medium">
+                {reportType === 'SESSION' ? `Conducted Sessions (${monthlyReport.academicYear || academicYear})` : 'Conducted Sessions in Month'}
+              </div>
             </div>
             <div className="p-2 border-r border-slate-100">
               <div className="text-xl font-black text-blue-600">{monthlyReport.overallClassPercentage}%</div>
               <div className="text-[11px] text-slate-500 font-medium">Class Attendance Average</div>
+            </div>
+            <div className="p-2 border-r border-slate-100">
+              <div className="text-xl font-black text-indigo-600">
+                {monthlyReport.matchingStudentsCount ?? monthlyReport.studentSummaries.length}
+                <span className="text-xs font-semibold text-slate-400">
+                  {' '}/ {monthlyReport.totalEnrolledCount ?? monthlyReport.studentSummaries.length}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500 font-medium">
+                {minPct !== '' || maxPct !== ''
+                  ? `Students in ${minPct || 0}%–${maxPct || 100}% Range`
+                  : 'Total Enrolled Students'}
+              </div>
             </div>
             <div className="p-2">
               <div className="text-xl font-black text-red-600">
@@ -374,11 +511,13 @@ export default function Reports() {
             </div>
           </div>
 
-          {/* Monthly Roster Table */}
+          {/* Summary Roster Table */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+            <div className="px-5 py-3 border-b border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-xs text-slate-800">
-                Monthly Breakdown: {monthlyReport.className} - {monthlyReport.section} ({monthlyReport.month}/{monthlyReport.year})
+                {reportType === 'SESSION'
+                  ? `Full Session Breakdown: ${monthlyReport.className} - ${monthlyReport.section} (${monthlyReport.academicYear || academicYear})`
+                  : `Monthly Breakdown: ${monthlyReport.className} - ${monthlyReport.section} (${monthlyReport.month}/${monthlyReport.year})`}
               </span>
               <span className="text-[11px] text-slate-500 italic">
                 Formula: (Present Days / Total Sessions) * 100

@@ -5,12 +5,17 @@ import java.util.List;
 public class MonthlyReportDto {
     private int year;
     private int month;
+    private String academicYear;
     private Long classId;
     private String className;
     private String section;
-    private int totalWorkingDays; // Number of attendance sessions conducted in month
+    private int totalWorkingDays; // Number of attendance sessions conducted in month or session
     private double overallClassPercentage;
-    private double thresholdPercentage = 75.0; // Default 75% threshold
+    private double thresholdPercentage = 50.0; // Default 50% threshold
+    private Double minPercentage;
+    private Double maxPercentage;
+    private int matchingStudentsCount;
+    private int totalEnrolledCount;
     private List<StudentMonthlySummaryDto> studentSummaries;
 
     public MonthlyReportDto() {}
@@ -20,6 +25,9 @@ public class MonthlyReportDto {
 
     public int getMonth() { return month; }
     public void setMonth(int month) { this.month = month; }
+
+    public String getAcademicYear() { return academicYear; }
+    public void setAcademicYear(String academicYear) { this.academicYear = academicYear; }
 
     public Long getClassId() { return classId; }
     public void setClassId(Long classId) { this.classId = classId; }
@@ -38,6 +46,18 @@ public class MonthlyReportDto {
 
     public double getThresholdPercentage() { return thresholdPercentage; }
     public void setThresholdPercentage(double thresholdPercentage) { this.thresholdPercentage = thresholdPercentage; }
+
+    public Double getMinPercentage() { return minPercentage; }
+    public void setMinPercentage(Double minPercentage) { this.minPercentage = minPercentage; }
+
+    public Double getMaxPercentage() { return maxPercentage; }
+    public void setMaxPercentage(Double maxPercentage) { this.maxPercentage = maxPercentage; }
+
+    public int getMatchingStudentsCount() { return matchingStudentsCount; }
+    public void setMatchingStudentsCount(int matchingStudentsCount) { this.matchingStudentsCount = matchingStudentsCount; }
+
+    public int getTotalEnrolledCount() { return totalEnrolledCount; }
+    public void setTotalEnrolledCount(int totalEnrolledCount) { this.totalEnrolledCount = totalEnrolledCount; }
 
     public List<StudentMonthlySummaryDto> getStudentSummaries() { return studentSummaries; }
     public void setStudentSummaries(List<StudentMonthlySummaryDto> studentSummaries) { this.studentSummaries = studentSummaries; }

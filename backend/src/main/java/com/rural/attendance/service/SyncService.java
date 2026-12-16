@@ -85,6 +85,9 @@ public class SyncService {
                         LocalDate date = sessionItem.getAttendanceDate() != null
                                 ? LocalDate.parse(sessionItem.getAttendanceDate())
                                 : LocalDate.now();
+                        if (date.isAfter(LocalDate.now())) {
+                            throw new BadRequestException("Cannot synchronize attendance for a future date: " + date);
+                        }
 
                         String period = sessionItem.getPeriod() != null ? sessionItem.getPeriod() : "DAILY";
 

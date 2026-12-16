@@ -49,8 +49,18 @@ public class AttendanceService {
         }
     }
 
+    private void verifyTodayAttendanceDate(LocalDate date) {
+        LocalDate today = LocalDate.now();
+        if (date == null || !date.equals(today)) {
+            throw new BadRequestException(
+                    "Attendance can only be marked for today's date (" + today + "). Use Attendance Correction to update past records."
+            );
+        }
+    }
+
     @Transactional
     public SessionDto createSession(SessionCreateRequest request, User currentUser) {
+        verifyTodayAttendanceDate(request.getAttendanceDate());
         ClassEntity classEntity = classRepository.findById(request.getClassId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
         verifyClassAccess(currentUser, classEntity.getId());
@@ -87,18 +97,22 @@ public class AttendanceService {
             session = sessionRepository.findById(request.getSessionId())
                     .orElseThrow(() -> new ResourceNotFoundException("Session not found with id: " + request.getSessionId()));
             verifyClassAccess(currentUser, session.getSchoolClass().getId());
+            verifyTodayAttendanceDate(session.getAttendanceDate());
         } else if (request.getClientSessionId() != null && !request.getClientSessionId().trim().isEmpty()) {
             Optional<AttendanceSession> byClient = sessionRepository.findByClientSessionId(request.getClientSessionId());
             if (byClient.isPresent()) {
                 session = byClient.get();
                 verifyClassAccess(currentUser, session.getSchoolClass().getId());
+                verifyTodayAttendanceDate(session.getAttendanceDate());
             } else {
+                LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
+                verifyTodayAttendanceDate(date);
                 ClassEntity classEntity = classRepository.findById(request.getClassId())
                         .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
                 verifyClassAccess(currentUser, classEntity.getId());
                 session = new AttendanceSession();
                 session.setSchoolClass(classEntity);
-                session.setAttendanceDate(request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now());
+                session.setAttendanceDate(date);
                 session.setPeriod(request.getPeriod() != null ? request.getPeriod() : "DAILY");
                 session.setSessionName(request.getSessionName());
                 session.setCreatedBy(currentUser);
@@ -106,11 +120,12 @@ public class AttendanceService {
                 session = sessionRepository.save(session);
             }
         } else {
+            LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
+            verifyTodayAttendanceDate(date);
             ClassEntity classEntity = classRepository.findById(request.getClassId())
                     .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
             verifyClassAccess(currentUser, classEntity.getId());
             String period = request.getPeriod() != null ? request.getPeriod() : "DAILY";
-            LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
 
             session = sessionRepository.findBySchoolClassIdAndAttendanceDateAndPeriod(classEntity.getId(), date, period)
                     .orElseGet(() -> {

@@ -113,5 +113,13 @@ export const studentService = {
   async regenerateQrCode(id) {
     const res = await api.post(`/students/${id}/regenerate-qr`);
     return res.data;
+  },
+
+  async importStudents(defaultClassId, rows) {
+    const res = await api.post('/students/import', {
+      defaultClassId: defaultClassId ? Number(defaultClassId) : null,
+      rows,
+    });
+    return res.data;
   }
 };

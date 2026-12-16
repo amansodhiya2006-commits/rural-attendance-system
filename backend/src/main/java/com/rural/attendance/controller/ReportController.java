@@ -40,9 +40,23 @@ public class ReportController {
             @RequestParam Long classId,
             @RequestParam int year,
             @RequestParam int month,
-            @RequestParam(required = false, defaultValue = "75.0") Double threshold) {
+            @RequestParam(required = false, defaultValue = "50.0") Double threshold,
+            @RequestParam(required = false) Double minPct,
+            @RequestParam(required = false) Double maxPct) {
         User currentUser = authService.getCurrentAuthenticatedUser();
-        MonthlyReportDto report = reportService.getMonthlyReport(classId, year, month, threshold, currentUser);
+        MonthlyReportDto report = reportService.getMonthlyReport(classId, year, month, threshold, minPct, maxPct, currentUser);
+        return ResponseEntity.ok(ApiResponse.ok(report));
+    }
+
+    @GetMapping("/session")
+    public ResponseEntity<ApiResponse<MonthlyReportDto>> getSessionReport(
+            @RequestParam Long classId,
+            @RequestParam(required = false) String academicYear,
+            @RequestParam(required = false, defaultValue = "50.0") Double threshold,
+            @RequestParam(required = false) Double minPct,
+            @RequestParam(required = false) Double maxPct) {
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        MonthlyReportDto report = reportService.getSessionReport(classId, academicYear, threshold, minPct, maxPct, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(report));
     }
 }

@@ -25,7 +25,7 @@ export default function AttendanceSession() {
   const [classes, setClasses] = useState([]);
   const [selectedClassId, setSelectedClassId] = useState('');
   const [attendanceDate, setAttendanceDate] = useState(
-    () => new Date().toISOString().split('T')[0]
+    () => new Date().toLocaleDateString('en-CA')
   );
   const [period, setPeriod] = useState('DAILY');
   const [sessionName, setSessionName] = useState('Daily Morning Attendance');
@@ -168,15 +168,29 @@ export default function AttendanceSession() {
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
                 <Calendar className="w-4 h-4 text-blue-600" />
-                Attendance Date
+                Attendance Date (Today Only)
               </label>
               <input
                 type="date"
                 value={attendanceDate}
-                onChange={(e) => setAttendanceDate(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                min={new Date().toLocaleDateString('en-CA')}
+                max={new Date().toLocaleDateString('en-CA')}
+                onChange={(e) => {
+                  const today = new Date().toLocaleDateString('en-CA');
+                  if (e.target.value !== today) {
+                    setError('Only today\'s attendance can be marked. Use Attendance Correction for past dates.');
+                    setAttendanceDate(today);
+                  } else {
+                    setError('');
+                    setAttendanceDate(e.target.value);
+                  }
+                }}
+                className="w-full px-3.5 py-2 text-xs rounded-lg border border-slate-300 bg-slate-50 font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 required
               />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Past &amp; future dates are blocked. Use Attendance Correction for past edits.
+              </p>
             </div>
 
             <div>

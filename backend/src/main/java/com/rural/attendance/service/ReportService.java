@@ -159,6 +159,12 @@ public class ReportService {
 
     @Transactional(readOnly = true)
     public MonthlyReportDto getMonthlyReport(Long classId, int year, int month, Double threshold, User currentUser) {
+        return getMonthlyReport(classId, year, month, threshold, null, null, currentUser);
+    }
+
+    @Transactional(readOnly = true)
+    public MonthlyReportDto getMonthlyReport(Long classId, int year, int month, Double threshold,
+                                             Double minPct, Double maxPct, User currentUser) {
         verifyClassAccess(currentUser, classId);
 
         if (month < 1 || month > 12) {
@@ -168,25 +174,90 @@ public class ReportService {
             throw new BadRequestException("Year must be between 2000 and 2100");
         }
 
+        YearMonth yearMonth = YearMonth.of(year, month);
+        MonthlyReportDto report = buildRangeSummaryReport(
+                classId, yearMonth.atDay(1), yearMonth.atEndOfMonth(), threshold, minPct, maxPct
+        );
+        report.setYear(year);
+        report.setMonth(month);
+        return report;
+    }
+
+    @Transactional(readOnly = true)
+    public MonthlyReportDto getSessionReport(Long classId, String academicYear, Double threshold,
+                                             Double minPct, Double maxPct, User currentUser) {
+        verifyClassAccess(currentUser, classId);
+
         ClassEntity classEntity = classRepository.findById(classId)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + classId));
 
-        YearMonth yearMonth = YearMonth.of(year, month);
-        LocalDate startDate = yearMonth.atDay(1);
-        LocalDate endDate = yearMonth.atEndOfMonth();
+        String rawYear = (academicYear != null && !academicYear.isBlank())
+                ? academicYear.trim()
+                : classEntity.getAcademicYear();
 
-        double cutoff = (threshold != null && threshold >= 0 && threshold <= 100) ? threshold : 75.0;
+        String normalizedYear = normalizeAcademicYear(rawYear);
+        String[] parts = normalizedYear.split("-");
+        int startYear = Integer.parseInt(parts[0]);
+        int endYear = Integer.parseInt(parts[1]);
+
+        if (endYear < startYear || startYear < 2000 || endYear > 2100) {
+            throw new BadRequestException("Invalid academic session year range: " + normalizedYear);
+        }
+
+        LocalDate startDate = LocalDate.of(startYear, 4, 1);
+        LocalDate endDate = LocalDate.of(endYear, 3, 31);
+
+        MonthlyReportDto report = buildRangeSummaryReport(
+                classId, startDate, endDate, threshold, minPct, maxPct
+        );
+        report.setYear(startYear);
+        report.setMonth(0);
+        report.setAcademicYear(normalizedYear);
+        return report;
+    }
+
+    private String normalizeAcademicYear(String rawYear) {
+        if (rawYear == null) {
+            throw new BadRequestException("Academic year is required (e.g. 2026-2027)");
+        }
+        String trimmed = rawYear.trim();
+        if (trimmed.matches("^\\d{4}-\\d{4}$")) {
+            return trimmed;
+        }
+        if (trimmed.matches("^\\d{4}-\\d{2}$")) {
+            String start = trimmed.substring(0, 4);
+            String century = start.substring(0, 2);
+            return start + "-" + century + trimmed.substring(5, 7);
+        }
+        throw new BadRequestException("Academic year must be in YYYY-YYYY format (e.g. 2026-2027)");
+    }
+
+    private MonthlyReportDto buildRangeSummaryReport(Long classId, LocalDate startDate, LocalDate endDate,
+                                                     Double threshold, Double minPct, Double maxPct) {
+        ClassEntity classEntity = classRepository.findById(classId)
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + classId));
+
+        double cutoff = (threshold != null && threshold >= 0 && threshold <= 100) ? threshold : 50.0;
+        if (minPct != null && (minPct < 0 || minPct > 100)) {
+            throw new BadRequestException("Minimum percentage filter must be between 0 and 100");
+        }
+        if (maxPct != null && (maxPct < 0 || maxPct > 100)) {
+            throw new BadRequestException("Maximum percentage filter must be between 0 and 100");
+        }
+        if (minPct != null && maxPct != null && minPct > maxPct) {
+            throw new BadRequestException("Minimum percentage cannot exceed maximum percentage");
+        }
 
         List<AttendanceSession> sessions = sessionRepository.findBySchoolClassIdAndAttendanceDateBetween(classId, startDate, endDate);
         int totalSessionsConducted = sessions.size();
 
         List<Student> students = studentRepository.findBySchoolClassIdAndActive(classId, true);
-        List<AttendanceRecord> monthRecords = recordRepository.findByClassAndDateRange(classId, startDate, endDate);
+        List<AttendanceRecord> periodRecords = recordRepository.findByClassAndDateRange(classId, startDate, endDate);
 
-        Map<Long, List<AttendanceRecord>> studentRecordsMap = monthRecords.stream()
+        Map<Long, List<AttendanceRecord>> studentRecordsMap = periodRecords.stream()
                 .collect(Collectors.groupingBy(r -> r.getStudent().getId()));
 
-        List<StudentMonthlySummaryDto> summaries = new ArrayList<>();
+        List<StudentMonthlySummaryDto> allSummaries = new ArrayList<>();
         double totalStudentPercentages = 0;
 
         for (Student s : students) {
@@ -212,22 +283,30 @@ public class ReportService {
             summary.setAttendancePercentage(pct);
             summary.setBelowThreshold(pct < cutoff);
 
-            summaries.add(summary);
+            allSummaries.add(summary);
             totalStudentPercentages += pct;
         }
 
-        double overallClassPct = !summaries.isEmpty() ? (totalStudentPercentages / summaries.size()) : 0.0;
+        List<StudentMonthlySummaryDto> filteredSummaries = allSummaries.stream()
+                .filter(s -> minPct == null || s.getAttendancePercentage() >= minPct)
+                .filter(s -> maxPct == null || s.getAttendancePercentage() <= maxPct)
+                .collect(Collectors.toList());
+
+        double overallClassPct = !allSummaries.isEmpty() ? (totalStudentPercentages / allSummaries.size()) : 0.0;
 
         MonthlyReportDto report = new MonthlyReportDto();
-        report.setYear(year);
-        report.setMonth(month);
         report.setClassId(classEntity.getId());
         report.setClassName(classEntity.getClassName());
         report.setSection(classEntity.getSection());
+        report.setAcademicYear(classEntity.getAcademicYear());
         report.setTotalWorkingDays(totalSessionsConducted);
         report.setOverallClassPercentage(Math.round(overallClassPct * 10.0) / 10.0);
         report.setThresholdPercentage(cutoff);
-        report.setStudentSummaries(summaries);
+        report.setMinPercentage(minPct);
+        report.setMaxPercentage(maxPct);
+        report.setTotalEnrolledCount(allSummaries.size());
+        report.setMatchingStudentsCount(filteredSummaries.size());
+        report.setStudentSummaries(filteredSummaries);
 
         return report;
     }

@@ -11,11 +11,16 @@ import {
   AlertCircle,
   QrCode,
   ArrowLeft,
-  WifiOff
+  WifiOff,
+  Upload,
+  FileSpreadsheet,
+  X
 } from 'lucide-react';
 import { studentService } from '../services/studentService';
 import { attendanceService } from '../services/attendanceService';
+import { leaveService } from '../services/leaveService';
 import { getLocalSessionRecords } from '../offline/offlineStorage';
+import { parseCsvText, getCsvField } from '../utils/csvParser';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
@@ -30,12 +35,18 @@ export default function ManualAttendance() {
 
   const [students, setStudents] = useState([]);
   const [attendanceMap, setAttendanceMap] = useState({}); // studentId -> { status: 'PRESENT'|'ABSENT'|'LEAVE', remarks: '' }
+  const [leaveByStudent, setLeaveByStudent] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successInfo, setSuccessInfo] = useState(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+  // CSV Upload Modal state
+  const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
+  const [csvPreview, setCsvPreview] = useState(null);
+  const [csvError, setCsvError] = useState('');
 
   useEffect(() => {
     if (!classId) {
@@ -50,7 +61,25 @@ export default function ManualAttendance() {
         const studentList = await studentService.getStudentsByClass(classId);
         setStudents(studentList || []);
 
-        const clientSessionId = session?.clientSessionId || `SESS-${classId}-${attendanceDate}-${period || 'DAILY'}`;
+        const targetDate = attendanceDate || new Date().toLocaleDateString('en-CA');
+        let classLeaves = [];
+        if (navigator.onLine) {
+          try {
+            classLeaves = await leaveService.getLeavesForClassOnDate(classId, targetDate);
+          } catch (leaveErr) {
+            console.warn('Could not load leave applications for class:', leaveErr);
+          }
+        }
+        const leaveMap = {};
+        (classLeaves || []).forEach((lv) => {
+          const existing = leaveMap[lv.studentId];
+          if (!existing || lv.status === 'APPROVED') {
+            leaveMap[lv.studentId] = lv;
+          }
+        });
+        setLeaveByStudent(leaveMap);
+
+        const clientSessionId = session?.clientSessionId || `SESS-${classId}-${targetDate}-${period || 'DAILY'}`;
         let existingRecords = [];
         if (navigator.onLine && session?.id) {
           existingRecords = await attendanceService.getSessionRecords(session.id);
@@ -67,10 +96,25 @@ export default function ManualAttendance() {
         const initialMap = {};
         (studentList || []).forEach((s) => {
           const prev = existingByStudent[s.id];
+          const lv = leaveMap[s.id];
+          let defaultStatus = 'PRESENT';
+          let defaultRemarks = '';
+          if (lv) {
+            if (lv.status === 'APPROVED') {
+              defaultStatus = 'LEAVE';
+              defaultRemarks = `Approved Leave (${lv.startDate} to ${lv.endDate})`;
+            } else if (lv.status === 'PENDING') {
+              defaultStatus = 'ABSENT';
+              defaultRemarks = 'Pending Principal leave approval (default Absent)';
+            } else if (lv.status === 'REJECTED') {
+              defaultStatus = 'ABSENT';
+              defaultRemarks = 'Leave rejected (Absent)';
+            }
+          }
           initialMap[s.id] = {
-            status: prev ? prev.status : 'PRESENT',
+            status: prev ? prev.status : defaultStatus,
             markingMethod: prev ? prev.markingMethod : 'MANUAL',
-            remarks: prev ? (prev.remarks || '') : '',
+            remarks: prev ? (prev.remarks || '') : defaultRemarks,
             clientOperationId: prev?.clientOperationId || null,
           };
         });
@@ -134,7 +178,7 @@ export default function ManualAttendance() {
         classId: Number(classId),
         className,
         section,
-        attendanceDate: attendanceDate || new Date().toISOString().split('T')[0],
+        attendanceDate: attendanceDate || new Date().toLocaleDateString('en-CA'),
         period: period || 'DAILY',
         sessionName: `${className} - ${section} Attendance`,
         items,
@@ -190,7 +234,20 @@ export default function ManualAttendance() {
         </div>
 
         {/* Shortcut Action Buttons */}
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            onClick={() => {
+              setCsvError('');
+              setCsvPreview(null);
+              setIsCsvModalOpen(true);
+            }}
+            type="button"
+            className="px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 text-xs font-semibold flex items-center gap-1.5 transition"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Upload CSV</span>
+          </button>
+
           <button
             onClick={markAllPresent}
             type="button"
@@ -322,6 +379,23 @@ export default function ManualAttendance() {
                       <p className="text-[11px] text-slate-500 font-mono">
                         Adm: {s.admissionNumber} {s.gender ? `• ${s.gender}` : ''}
                       </p>
+                      {leaveByStudent[s.id] && (
+                        <span
+                          className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            leaveByStudent[s.id].status === 'APPROVED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : leaveByStudent[s.id].status === 'PENDING'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-red-100 text-red-800'
+                          }`}
+                        >
+                          {leaveByStudent[s.id].status === 'APPROVED'
+                            ? `Approved Leave (${leaveByStudent[s.id].startDate} to ${leaveByStudent[s.id].endDate})`
+                            : leaveByStudent[s.id].status === 'PENDING'
+                            ? 'Leave Pending Principal Approval (Default: Absent)'
+                            : 'Leave Rejected (Marked Absent)'}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -415,6 +489,214 @@ export default function ManualAttendance() {
           </button>
         </div>
       </div>
+
+      {/* Attendance CSV Upload Modal */}
+      {isCsvModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Upload Attendance CSV Data</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Supports columns: admissionNumber, studentName, rollNumber, status (PRESENT / ABSENT / LEAVE), remarks
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCsvModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto text-xs flex-1">
+              {csvError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{csvError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold cursor-pointer inline-flex items-center gap-2">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Choose CSV File</span>
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setCsvError('');
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const { headers, rows } = parseCsvText(String(reader.result || ''));
+                        if (rows.length === 0) {
+                          setCsvError('The CSV file is empty or contains no data rows.');
+                          setCsvPreview(null);
+                          return;
+                        }
+                        const normalizedStudents = students.map((st) => ({
+                          ...st,
+                          _adm: (st.admissionNumber || '').trim().toLowerCase(),
+                          _name: (st.fullName || '').trim().toLowerCase(),
+                          _roll: (st.rollNumber || '').trim().toLowerCase(),
+                        }));
+
+                        const enrichedRows = rows.map((row) => {
+                          const adm = getCsvField(row, ['admissionNumber', 'admission_number', 'admNo', 'adm_no']);
+                          const name = getCsvField(row, ['studentName', 'fullName', 'full_name', 'name']);
+                          const roll = getCsvField(row, ['rollNumber', 'roll_number', 'roll']);
+                          const rawStatus = getCsvField(row, ['status', 'attendanceStatus', 'attendance']).toUpperCase();
+                          const remarks = getCsvField(row, ['remarks', 'remark', 'note']);
+
+                          let normalizedStatus = rawStatus;
+                          if (rawStatus === 'P') normalizedStatus = 'PRESENT';
+                          else if (rawStatus === 'A') normalizedStatus = 'ABSENT';
+                          else if (rawStatus === 'L') normalizedStatus = 'LEAVE';
+
+                          const validStatus = ['PRESENT', 'ABSENT', 'LEAVE'].includes(normalizedStatus);
+                          const matchedStudent = normalizedStudents.find(
+                            (st) =>
+                              (adm && st._adm === adm.toLowerCase()) ||
+                              (name && st._name === name.toLowerCase()) ||
+                              (roll && st._roll === roll.toLowerCase())
+                          );
+
+                          return {
+                            raw: row,
+                            matchedStudent,
+                            normalizedStatus: validStatus ? normalizedStatus : '',
+                            remarks,
+                            isApplicable: Boolean(matchedStudent && validStatus),
+                          };
+                        });
+
+                        setCsvPreview({
+                          fileName: file.name,
+                          headers,
+                          rows: enrichedRows,
+                        });
+                      };
+                      reader.readAsText(file);
+                    }}
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sampleLines = [
+                      'admissionNumber,studentName,rollNumber,status,remarks',
+                      ...students.map((st, idx) => `${st.admissionNumber},"${st.fullName}",${st.rollNumber || idx + 1},PRESENT,`),
+                    ].join('\n');
+                    const blob = new Blob([sampleLines], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `attendance_template_${className || 'class'}.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold"
+                >
+                  Download Class CSV Template
+                </button>
+              </div>
+
+              {csvPreview && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 rounded-lg border border-slate-200">
+                    <span>
+                      File: <strong>{csvPreview.fileName}</strong> • Total Rows: <strong>{csvPreview.rows.length}</strong>
+                    </span>
+                    <span>
+                      Matched Ready: <strong className="text-emerald-700">{csvPreview.rows.filter((r) => r.isApplicable).length}</strong> / {csvPreview.rows.length}
+                    </span>
+                  </div>
+
+                  <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-[45vh]">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-slate-100 text-slate-700 uppercase sticky top-0">
+                        <tr>
+                          <th className="px-3 py-2">#</th>
+                          {csvPreview.headers.map((h) => (
+                            <th key={h} className="px-3 py-2">{h}</th>
+                          ))}
+                          <th className="px-3 py-2">Roster Match</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {csvPreview.rows.map((entry, idx) => (
+                          <tr key={idx} className={entry.isApplicable ? 'bg-white' : 'bg-amber-50/60'}>
+                            <td className="px-3 py-2 text-slate-400">{idx + 1}</td>
+                            {csvPreview.headers.map((h) => (
+                              <td key={h} className="px-3 py-2 text-slate-800">{entry.raw[h] || '-'}</td>
+                            ))}
+                            <td className="px-3 py-2 font-semibold">
+                              {entry.isApplicable ? (
+                                <span className="text-emerald-700">
+                                  ✓ {entry.matchedStudent.fullName} ({entry.normalizedStatus})
+                                </span>
+                              ) : (
+                                <span className="text-amber-700">
+                                  {!entry.matchedStudent ? 'Student not in class' : 'Invalid status'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex justify-end gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsCsvModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!csvPreview || csvPreview.rows.filter((r) => r.isApplicable).length === 0}
+                onClick={() => {
+                  const nextMap = { ...attendanceMap };
+                  let applied = 0;
+                  csvPreview.rows.forEach((entry) => {
+                    if (entry.isApplicable) {
+                      nextMap[entry.matchedStudent.id] = {
+                        ...nextMap[entry.matchedStudent.id],
+                        status: entry.normalizedStatus,
+                        markingMethod: 'MANUAL',
+                        remarks: entry.remarks || nextMap[entry.matchedStudent.id]?.remarks || 'Imported via CSV',
+                      };
+                      applied++;
+                    }
+                  });
+                  setAttendanceMap(nextMap);
+                  setHasUnsavedChanges(true);
+                  setIsCsvModalOpen(false);
+                  setErrorMessage('');
+                  alert(`Applied CSV attendance for ${applied} student(s). Review and click Final Submit.`);
+                }}
+                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
+              >
+                Apply CSV Data to Attendance Sheet
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

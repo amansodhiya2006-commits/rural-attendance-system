@@ -2,6 +2,8 @@ package com.rural.attendance.service;
 
 import com.rural.attendance.dto.CreateStudentRequest;
 import com.rural.attendance.dto.StudentDto;
+import com.rural.attendance.dto.StudentImportRequest;
+import com.rural.attendance.dto.StudentImportResultDto;
 import com.rural.attendance.entity.ClassEntity;
 import com.rural.attendance.entity.Student;
 import com.rural.attendance.entity.User;
@@ -176,6 +178,91 @@ public class StudentService {
         String newQrUuid = "STU-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
         student.setQrCodeUuid(newQrUuid);
         return toDto(studentRepository.save(student));
+    }
+
+    @Transactional
+    public StudentImportResultDto importStudents(StudentImportRequest request) {
+        StudentImportResultDto result = new StudentImportResultDto();
+        List<StudentImportRequest.StudentCsvRowDto> rows = request.getRows() != null
+                ? request.getRows()
+                : Collections.emptyList();
+        result.setTotalRows(rows.size());
+
+        List<ClassEntity> allClasses = classRepository.findAll();
+        int rowIndex = 0;
+
+        for (StudentImportRequest.StudentCsvRowDto row : rows) {
+            rowIndex++;
+            try {
+                String admNo = row.getAdmissionNumber() != null ? row.getAdmissionNumber().trim() : "";
+                String fullName = row.getFullName() != null ? row.getFullName().trim() : "";
+                if (!admNo.matches("^[A-Za-z0-9-]{3,50}$")) {
+                    throw new BadRequestException("Invalid admission number '" + admNo + "'");
+                }
+                if (!fullName.matches("^[A-Za-z .'-]{2,120}$")) {
+                    throw new BadRequestException("Invalid student name '" + fullName + "' (letters only)");
+                }
+                if (studentRepository.existsByAdmissionNumber(admNo)) {
+                    throw new ConflictException("Admission number already exists: " + admNo);
+                }
+
+                String rollNo = row.getRollNumber() != null ? row.getRollNumber().trim() : "";
+                if (!rollNo.isEmpty() && !rollNo.matches("^[0-9]{1,5}$")) {
+                    throw new BadRequestException("Roll number must be numeric digits only: '" + rollNo + "'");
+                }
+
+                String guardianPhone = row.getGuardianPhone() != null ? row.getGuardianPhone().trim() : "";
+                if (!guardianPhone.isEmpty() && !guardianPhone.matches("^(\\+91[\\-\\s]?)?[6-9]\\d{9}$")) {
+                    throw new BadRequestException("Invalid 10-digit Indian guardian phone: '" + guardianPhone + "'");
+                }
+
+                ClassEntity targetClass = null;
+                if (row.getClassId() != null) {
+                    targetClass = allClasses.stream()
+                            .filter(c -> c.getId().equals(row.getClassId()))
+                            .findFirst()
+                            .orElse(null);
+                } else if (row.getClassName() != null && !row.getClassName().isBlank()) {
+                    String cName = row.getClassName().trim();
+                    String sec = row.getSection() != null ? row.getSection().trim() : "";
+                    targetClass = allClasses.stream()
+                            .filter(c -> c.getClassName().equalsIgnoreCase(cName)
+                                    && (sec.isEmpty() || c.getSection().equalsIgnoreCase(sec)))
+                            .findFirst()
+                            .orElse(null);
+                }
+                if (targetClass == null && request.getDefaultClassId() != null) {
+                    targetClass = allClasses.stream()
+                            .filter(c -> c.getId().equals(request.getDefaultClassId()))
+                            .findFirst()
+                            .orElse(null);
+                }
+                if (targetClass == null) {
+                    throw new BadRequestException("No matching class found for row");
+                }
+
+                Student student = new Student();
+                student.setAdmissionNumber(admNo);
+                student.setFullName(fullName);
+                String gender = row.getGender() != null ? row.getGender().trim() : "";
+                student.setGender(gender.matches("^(Male|Female|Other)$") ? gender : "Male");
+                student.setRollNumber(rollNo.isEmpty() ? null : rollNo);
+                student.setSchoolClass(targetClass);
+                student.setGuardianName(row.getGuardianName() != null && !row.getGuardianName().isBlank() ? row.getGuardianName().trim() : null);
+                student.setGuardianPhone(guardianPhone.isEmpty() ? null : guardianPhone);
+                student.setActive(true);
+                student.setQrCodeUuid("STU-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase());
+
+                StudentDto saved = toDto(studentRepository.save(student));
+                result.getImportedStudents().add(saved);
+                result.setImportedCount(result.getImportedCount() + 1);
+            } catch (Exception ex) {
+                result.setSkippedCount(result.getSkippedCount() + 1);
+                result.getErrors().add("Row " + rowIndex + ": " + ex.getMessage());
+            }
+        }
+
+        return result;
     }
 
     public StudentDto toDto(Student s) {

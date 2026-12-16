@@ -11,6 +11,7 @@ import AttendanceSession from './pages/AttendanceSession';
 import ManualAttendance from './pages/ManualAttendance';
 import QRAttendance from './pages/QRAttendance';
 import AttendanceCorrection from './pages/AttendanceCorrection';
+import LeaveApplications from './pages/LeaveApplications';
 import Reports from './pages/Reports';
 import SyncCenter from './pages/SyncCenter';
 
@@ -32,6 +33,7 @@ export default function App() {
             <Route path="attendance/manual" element={<ManualAttendance />} />
             <Route path="attendance/qr" element={<QRAttendance />} />
             <Route path="attendance/correction" element={<AttendanceCorrection />} />
+            <Route path="attendance/leaves" element={<LeaveApplications />} />
             <Route path="reports" element={<Reports />} />
             <Route path="sync" element={<SyncCenter />} />
           </Route>

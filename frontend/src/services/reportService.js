@@ -97,8 +97,28 @@ export const reportService = {
     };
   },
 
-  async getMonthlyReport(classId, year, month, threshold = 75.0) {
-    const res = await api.get(`/reports/monthly?classId=${classId}&year=${year}&month=${month}&threshold=${threshold}`);
+  async getMonthlyReport(classId, year, month, threshold = 50.0, minPct = null, maxPct = null) {
+    const params = new URLSearchParams({
+      classId,
+      year,
+      month,
+      threshold,
+    });
+    if (minPct !== null && minPct !== '' && minPct !== undefined) params.append('minPct', minPct);
+    if (maxPct !== null && maxPct !== '' && maxPct !== undefined) params.append('maxPct', maxPct);
+    const res = await api.get(`/reports/monthly?${params.toString()}`);
+    return res.data;
+  },
+
+  async getSessionReport(classId, academicYear, threshold = 50.0, minPct = null, maxPct = null) {
+    const params = new URLSearchParams({
+      classId,
+      academicYear,
+      threshold,
+    });
+    if (minPct !== null && minPct !== '' && minPct !== undefined) params.append('minPct', minPct);
+    if (maxPct !== null && maxPct !== '' && maxPct !== undefined) params.append('maxPct', maxPct);
+    const res = await api.get(`/reports/session?${params.toString()}`);
     return res.data;
   },
 

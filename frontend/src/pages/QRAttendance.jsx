@@ -29,7 +29,7 @@ export default function QRAttendance() {
   const [classes, setClasses] = useState([]);
   const [selectedClassId, setSelectedClassId] = useState(state.classId || '');
   const [selectedDate, setSelectedDate] = useState(
-    state.attendanceDate || new Date().toISOString().split('T')[0]
+    () => new Date().toLocaleDateString('en-CA')
   );
   const [period, setPeriod] = useState(state.period || 'DAILY');
 
@@ -325,12 +325,17 @@ export default function QRAttendance() {
         </div>
 
         <div>
-          <label className="block text-slate-500 font-semibold mb-1">Date</label>
+          <label className="block text-slate-500 font-semibold mb-1">Date (Today Only)</label>
           <input
             type="date"
             value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className="px-3 py-1 rounded-lg border border-slate-300 font-semibold"
+            min={new Date().toLocaleDateString('en-CA')}
+            max={new Date().toLocaleDateString('en-CA')}
+            onChange={(e) => {
+              const today = new Date().toLocaleDateString('en-CA');
+              setSelectedDate(today);
+            }}
+            className="px-3 py-1 rounded-lg border border-slate-300 bg-slate-50 font-semibold text-slate-700"
           />
         </div>
 

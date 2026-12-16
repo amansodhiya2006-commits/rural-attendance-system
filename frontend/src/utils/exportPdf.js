@@ -73,6 +73,11 @@ export function exportDailyReportToPdf(report) {
 
 export function exportMonthlyReportToPdf(report) {
   const doc = new jsPDF('landscape');
+  const threshold = report.thresholdPercentage ?? 50;
+  const isSession = Boolean(report.academicYear) || report.month === 0;
+  const subtitle = isSession
+    ? `Full Session Attendance Summary: ${report.className} - Section ${report.section} (${report.academicYear || `${report.year}-${report.year + 1}`})`
+    : `Monthly Attendance Summary: ${report.className} - Section ${report.section} (${report.month}/${report.year})`;
 
   doc.setFontSize(18);
   doc.setTextColor(30, 58, 138);
@@ -80,11 +85,19 @@ export function exportMonthlyReportToPdf(report) {
 
   doc.setFontSize(13);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Monthly Attendance Summary: ${report.className} - Section ${report.section} (${report.month}/${report.year})`, 14, 26);
+  doc.text(subtitle, 14, 26);
 
   doc.setFontSize(10);
   doc.setTextColor(100, 116, 139);
-  doc.text(`Total Working Sessions Conducted: ${report.totalWorkingDays} | Class Average: ${report.overallClassPercentage}% | Minimum Threshold: ${report.thresholdPercentage}%`, 14, 32);
+  const rangeNote =
+    report.minPercentage !== null && report.minPercentage !== undefined && report.maxPercentage !== null && report.maxPercentage !== undefined
+      ? ` | Range: ${report.minPercentage}%-${report.maxPercentage}% (${report.matchingStudentsCount ?? (report.studentSummaries || []).length}/${report.totalEnrolledCount ?? (report.studentSummaries || []).length})`
+      : '';
+  doc.text(
+    `Total Working Sessions Conducted: ${report.totalWorkingDays} | Class Average: ${report.overallClassPercentage}% | Minimum Threshold: ${threshold}%${rangeNote}`,
+    14,
+    32
+  );
 
   const tableData = (report.studentSummaries || []).map((s, idx) => [
     idx + 1,
@@ -96,7 +109,7 @@ export function exportMonthlyReportToPdf(report) {
     s.leaveDays,
     s.totalSessions,
     `${s.attendancePercentage}%`,
-    s.belowThreshold ? 'BELOW 75%' : 'NORMAL',
+    s.belowThreshold ? `BELOW ${threshold}%` : 'NORMAL',
   ]);
 
   doc.autoTable({
@@ -107,12 +120,15 @@ export function exportMonthlyReportToPdf(report) {
     headStyles: { fillColor: [30, 64, 175], halign: 'center' },
     bodyStyles: { halign: 'center' },
     didParseCell: (data) => {
-      if (data.column.index === 9 && data.cell.raw === 'BELOW 75%') {
+      if (data.column.index === 9 && typeof data.cell.raw === 'string' && data.cell.raw.startsWith('BELOW ')) {
         data.cell.styles.textColor = [220, 38, 38];
         data.cell.styles.fontStyle = 'bold';
       }
     },
   });
 
-  doc.save(`Monthly_Attendance_${report.className}_${report.section}_${report.year}_${report.month}.pdf`);
+  const fileSuffix = isSession
+    ? `Session_${(report.academicYear || `${report.year}-${report.year + 1}`).replace(/[^a-zA-Z0-9_-]/g, '_')}`
+    : `${report.year}_${report.month}`;
+  doc.save(`Attendance_${report.className}_${report.section}_${fileSuffix}.pdf`);
 }

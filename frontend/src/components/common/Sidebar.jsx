@@ -9,6 +9,7 @@ import {
   Edit3,
   BarChart2,
   RefreshCw,
+  CalendarDays,
   X
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -25,6 +26,7 @@ export default function Sidebar({ isOpen, onClose }) {
     { to: '/attendance/session', label: 'Take Attendance', icon: CheckSquare },
     { to: '/attendance/qr', label: 'QR Scan Attendance', icon: QrCode },
     { to: '/attendance/correction', label: 'Attendance Correction', icon: Edit3 },
+    { to: '/attendance/leaves', label: 'Leave Applications', icon: CalendarDays },
     { to: '/reports', label: 'Reports & Analytics', icon: BarChart2 },
     {
       to: '/sync',
