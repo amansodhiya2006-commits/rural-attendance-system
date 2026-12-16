@@ -46,6 +46,12 @@ public class StudentController {
         return ResponseEntity.ok(ApiResponse.ok(students));
     }
 
+    @GetMapping("/next-scholar-number")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<String>> getNextScholarNumber() {
+        return ResponseEntity.ok(ApiResponse.ok("Next scholar number generated", studentService.generateNextScholarNumber()));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<StudentDto>> getStudentById(@PathVariable Long id) {
         User currentUser = authService.getCurrentAuthenticatedUser();
@@ -91,6 +97,13 @@ public class StudentController {
     public ResponseEntity<ApiResponse<StudentDto>> toggleStudentActive(@PathVariable Long id) {
         StudentDto updated = studentService.toggleStudentActive(id);
         return ResponseEntity.ok(ApiResponse.ok("Student status updated", updated));
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deleteStudentPermanently(@PathVariable Long id) {
+        studentService.deleteStudentPermanently(id);
+        return ResponseEntity.ok(ApiResponse.ok("Student and associated records permanently removed", null));
     }
 
     @PostMapping("/{id}/regenerate-qr")

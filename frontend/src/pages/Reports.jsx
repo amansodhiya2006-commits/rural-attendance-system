@@ -442,7 +442,7 @@ export default function Reports() {
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-semibold border-b border-slate-200">
                   <tr>
                     <th className="px-5 py-3">#</th>
-                    <th className="px-5 py-3">Adm No</th>
+                    <th className="px-5 py-3">Sch No</th>
                     <th className="px-5 py-3">Student Name</th>
                     <th className="px-5 py-3">Roll No</th>
                     <th className="px-5 py-3">Status</th>
@@ -528,7 +528,7 @@ export default function Reports() {
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-semibold border-b border-slate-200">
                   <tr>
                     <th className="px-5 py-3">#</th>
-                    <th className="px-5 py-3">Adm No</th>
+                    <th className="px-5 py-3">Sch No</th>
                     <th className="px-5 py-3">Student Name</th>
                     <th className="px-5 py-3">Roll</th>
                     <th className="px-5 py-3 text-center">Present</th>

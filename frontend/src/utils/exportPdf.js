@@ -48,7 +48,7 @@ export function exportDailyReportToPdf(report) {
 
   doc.autoTable({
     startY: doc.lastAutoTable.finalY + 10,
-    head: [['#', 'Adm No', 'Student Name', 'Roll', 'Status', 'Method', 'Remarks']],
+    head: [['#', 'Sch No', 'Student Name', 'Roll', 'Status', 'Method', 'Remarks']],
     body: tableData,
     theme: 'striped',
     headStyles: { fillColor: [30, 64, 175] },
@@ -114,7 +114,7 @@ export function exportMonthlyReportToPdf(report) {
 
   doc.autoTable({
     startY: 38,
-    head: [['#', 'Adm No', 'Student Name', 'Roll', 'Present', 'Absent', 'Leave', 'Conducted', 'Attendance %', 'Alert Status']],
+    head: [['#', 'Sch No', 'Student Name', 'Roll', 'Present', 'Absent', 'Leave', 'Conducted', 'Attendance %', 'Alert Status']],
     body: tableData,
     theme: 'striped',
     headStyles: { fillColor: [30, 64, 175], halign: 'center' },

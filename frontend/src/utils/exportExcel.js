@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 export function exportDailyReportToExcel(report) {
   const rows = (report.records || []).map((r, idx) => ({
     'S.No': idx + 1,
-    'Admission Number': r.admissionNumber,
+    'Scholar Number': r.admissionNumber,
     'Student Name': r.fullName,
     'Roll Number': r.rollNumber || '',
     'Status': r.status,
@@ -25,7 +25,7 @@ export function exportMonthlyReportToExcel(report) {
   const isSession = Boolean(report.academicYear) || report.month === 0;
   const rows = (report.studentSummaries || []).map((s, idx) => ({
     'S.No': idx + 1,
-    'Admission Number': s.admissionNumber,
+    'Scholar Number': s.admissionNumber,
     'Student Name': s.fullName,
     'Roll Number': s.rollNumber || '',
     'Present Days': s.presentDays,

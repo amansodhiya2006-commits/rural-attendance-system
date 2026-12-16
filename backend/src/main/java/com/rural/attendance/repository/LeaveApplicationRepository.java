@@ -2,6 +2,7 @@ package com.rural.attendance.repository;
 
 import com.rural.attendance.entity.LeaveApplication;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -21,4 +22,8 @@ public interface LeaveApplicationRepository extends JpaRepository<LeaveApplicati
 
     @Query("SELECT l FROM LeaveApplication l WHERE l.student.id = :studentId AND :targetDate BETWEEN l.startDate AND l.endDate ORDER BY l.createdAt DESC")
     List<LeaveApplication> findForStudentOnDate(@Param("studentId") Long studentId, @Param("targetDate") LocalDate targetDate);
+
+    @Modifying
+    @Query("DELETE FROM LeaveApplication l WHERE l.student.id = :studentId")
+    void deleteByStudentId(@Param("studentId") Long studentId);
 }

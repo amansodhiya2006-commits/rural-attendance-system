@@ -5,7 +5,8 @@ import {
   getAllCachedStudents,
   getCachedStudentsByClass,
   getCachedStudentById,
-  findCachedStudentByQr
+  findCachedStudentByQr,
+  removeCachedStudent
 } from '../offline/offlineStorage';
 
 export const studentService = {
@@ -112,6 +113,17 @@ export const studentService = {
 
   async regenerateQrCode(id) {
     const res = await api.post(`/students/${id}/regenerate-qr`);
+    return res.data;
+  },
+
+  async getNextScholarNumber() {
+    const res = await api.get('/students/next-scholar-number');
+    return res.data;
+  },
+
+  async deleteStudentPermanently(id) {
+    const res = await api.delete(`/students/${id}`);
+    await removeCachedStudent(id).catch(() => {});
     return res.data;
   },
 

@@ -14,7 +14,8 @@ import {
   Filter,
   History,
   Upload,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Trash2
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { studentService } from '../services/studentService';
@@ -25,7 +26,7 @@ import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import StatusBadge from '../components/common/StatusBadge';
 import {
-  validateAdmissionNumber,
+  validateScholarNumber,
   validatePersonName,
   validateDigitsOnly,
   validateIndianMobile
@@ -67,6 +68,10 @@ export default function StudentManagement() {
   const [csvError, setCsvError] = useState('');
   const [csvImporting, setCsvImporting] = useState(false);
 
+  // Deactivate -> Remove permanently / Decline modal
+  const [removePromptStudent, setRemovePromptStudent] = useState(null);
+  const [isRemovingStudent, setIsRemovingStudent] = useState(false);
+
   const qrBadgeRef = useRef(null);
 
   const loadData = async () => {
@@ -100,9 +105,21 @@ export default function StudentManagement() {
     loadData();
   };
 
-  const openCreateModal = () => {
+  const computeLocalNextScholarNumber = () => {
+    let maxSeq = 0;
+    (students || []).forEach((st) => {
+      const m = String(st.admissionNumber || '').trim().match(/^SCH-(\d+)$/i);
+      if (m) {
+        const val = parseInt(m[1], 10);
+        if (val > maxSeq) maxSeq = val;
+      }
+    });
+    return `SCH-${String(maxSeq + 1).padStart(3, '0')}`;
+  };
+
+  const openCreateModal = async () => {
     setSelectedStudent(null);
-    setAdmissionNumber(`ADM-2026-${Math.floor(100 + Math.random() * 900)}`);
+    setAdmissionNumber(computeLocalNextScholarNumber());
     setFullName('');
     setGender('Male');
     setRollNumber('');
@@ -112,6 +129,14 @@ export default function StudentManagement() {
     setIsFormModalOpen(true);
     setErrorMessage('');
     setFormError('');
+    if (isOnline) {
+      try {
+        const nextCode = await studentService.getNextScholarNumber();
+        if (nextCode) setAdmissionNumber(nextCode);
+      } catch (err) {
+        console.warn('Could not fetch next scholar number from server:', err);
+      }
+    }
   };
 
   const openEditModal = (s) => {
@@ -181,7 +206,7 @@ export default function StudentManagement() {
     setErrorMessage('');
     setFormError('');
 
-    const admErr = validateAdmissionNumber(admissionNumber);
+    const admErr = validateScholarNumber(admissionNumber);
     if (admErr) return setFormError(admErr);
 
     const nameErr = validatePersonName(fullName, 'Student full name', true);
@@ -228,12 +253,38 @@ export default function StudentManagement() {
     }
   };
 
-  const handleToggleActive = async (id) => {
+  const handleToggleActive = async (student) => {
+    const wasActive = Boolean(student.active);
+    setErrorMessage('');
     try {
-      await studentService.toggleStudentActive(id);
+      const updated = await studentService.toggleStudentActive(student.id);
       await loadData();
+      if (wasActive) {
+        setRemovePromptStudent(updated || { ...student, active: false });
+      } else {
+        setSuccessMessage(`Student ${student.fullName} reactivated.`);
+        setTimeout(() => setSuccessMessage(''), 3000);
+      }
     } catch (err) {
       setErrorMessage(err.message || 'Failed to change student status');
+    }
+  };
+
+  const handleConfirmPermanentDelete = async () => {
+    if (!removePromptStudent) return;
+    setIsRemovingStudent(true);
+    setErrorMessage('');
+    try {
+      await studentService.deleteStudentPermanently(removePromptStudent.id);
+      const removedName = removePromptStudent.fullName;
+      setRemovePromptStudent(null);
+      setSuccessMessage(`Student "${removedName}" and all their records were permanently removed.`);
+      await loadData();
+      setTimeout(() => setSuccessMessage(''), 4000);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to permanently remove student');
+    } finally {
+      setIsRemovingStudent(false);
     }
   };
 
@@ -328,7 +379,7 @@ export default function StudentManagement() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by student name or admission number..."
+              placeholder="Search by student name or scholar number..."
               className="w-full pl-9 pr-4 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -347,7 +398,7 @@ export default function StudentManagement() {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-semibold border-b border-slate-200">
               <tr>
-                <th className="px-5 py-3">Adm. No</th>
+                <th className="px-5 py-3">Sch. No</th>
                 <th className="px-5 py-3">Student Name</th>
                 <th className="px-5 py-3">Class</th>
                 <th className="px-5 py-3">Roll No</th>
@@ -419,7 +470,7 @@ export default function StudentManagement() {
                               <Edit2 className="w-4 h-4" />
                             </button>
                             <button
-                              onClick={() => handleToggleActive(s.id)}
+                              onClick={() => handleToggleActive(s)}
                               className={`p-1 rounded text-xs font-semibold ${
                                 s.active ? 'text-red-600 hover:bg-red-50' : 'text-emerald-600 hover:bg-emerald-50'
                               }`}
@@ -427,6 +478,16 @@ export default function StudentManagement() {
                             >
                               {s.active ? 'Deactivate' : 'Activate'}
                             </button>
+                            {!s.active && (
+                              <button
+                                onClick={() => setRemovePromptStudent(s)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-red-700 bg-red-50 hover:bg-red-100 text-[11px] font-semibold"
+                                title="Remove student permanently (if left school)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Remove</span>
+                              </button>
+                            )}
                           </>
                         )}
                       </div>
@@ -492,7 +553,7 @@ export default function StudentManagement() {
                   {selectedStudent.className} - Section {selectedStudent.section}
                 </p>
                 <div className="flex justify-center gap-3 text-[11px] text-slate-600 font-mono pt-1">
-                  <span>Adm: {selectedStudent.admissionNumber}</span>
+                  <span>Sch: {selectedStudent.admissionNumber}</span>
                   <span>Roll: {selectedStudent.rollNumber || 'N/A'}</span>
                 </div>
                 <div className="text-[10px] text-slate-400 font-mono mt-1">
@@ -538,7 +599,7 @@ export default function StudentManagement() {
                   Attendance History — {selectedStudent.fullName}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Adm: {selectedStudent.admissionNumber} • {selectedStudent.className} - {selectedStudent.section}
+                  Sch: {selectedStudent.admissionNumber} • {selectedStudent.className} - {selectedStudent.section}
                 </p>
               </div>
               <button
@@ -629,16 +690,19 @@ export default function StudentManagement() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Admission Number
+                    Scholar Number (Unique Series)
                   </label>
                   <input
                     type="text"
                     value={admissionNumber}
-                    onChange={(e) => setAdmissionNumber(e.target.value)}
-                    placeholder="e.g. ADM-2026-101"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    onChange={(e) => setAdmissionNumber(e.target.value.toUpperCase())}
+                    placeholder="e.g. SCH-001"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     required
                   />
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Series ID without year/date (e.g. SCH-001, SCH-002)
+                  </p>
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Roll Number (Digits Only)</label>
@@ -752,7 +816,7 @@ export default function StudentManagement() {
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Import Students from CSV File</h3>
                   <p className="text-[11px] text-slate-500">
-                    Columns supported: admissionNumber, fullName, gender, rollNumber, classId (or className/section), guardianName, guardianPhone
+                    Columns supported: scholarNumber, fullName, gender, rollNumber, classId (or className/section), guardianName, guardianPhone
                   </p>
                 </div>
               </div>
@@ -811,7 +875,7 @@ export default function StudentManagement() {
                             return;
                           }
                           const mappedRows = rows.map((row) => {
-                            const admissionNumber = getCsvField(row, ['admissionNumber', 'admission_number', 'admNo', 'adm_no']);
+                            const admissionNumber = getCsvField(row, ['scholarNumber', 'scholar_number', 'scholarNo', 'scholar_no', 'admissionNumber', 'admission_number', 'admNo', 'adm_no']);
                             const fullName = getCsvField(row, ['fullName', 'full_name', 'studentName', 'name']);
                             const genderVal = getCsvField(row, ['gender']) || 'Male';
                             const rollNumberVal = getCsvField(row, ['rollNumber', 'roll_number', 'roll']);
@@ -855,9 +919,9 @@ export default function StudentManagement() {
                     type="button"
                     onClick={() => {
                       const sampleCsv = [
-                        'admissionNumber,fullName,gender,rollNumber,guardianName,guardianPhone',
-                        'ADM-2026-901,Aarti Devi,Female,12,Ramesh Kumar,9811100901',
-                        'ADM-2026-902,Suresh Patel,Male,13,Mahesh Patel,9811100902',
+                        'scholarNumber,fullName,gender,rollNumber,guardianName,guardianPhone',
+                        'SCH-101,Aarti Devi,Female,12,Ramesh Kumar,9811100901',
+                        'SCH-102,Suresh Patel,Male,13,Mahesh Patel,9811100902',
                       ].join('\n');
                       const blob = new Blob([sampleCsv], { type: 'text/csv;charset=utf-8;' });
                       const url = URL.createObjectURL(blob);
@@ -949,6 +1013,64 @@ export default function StudentManagement() {
                 className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold disabled:opacity-50"
               >
                 {csvImporting ? 'Importing...' : `Import ${csvPreview?.rows?.length || 0} Students`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Deactivate -> Permanent Removal Confirmation Modal */}
+      {removePromptStudent && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-slate-200 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Student Deactivated — Remove Data Permanently?
+                </h3>
+                <p className="text-xs text-slate-600 mt-1">
+                  <strong>{removePromptStudent.fullName}</strong> (Sch:{' '}
+                  <span className="font-mono font-semibold">{removePromptStudent.admissionNumber}</span>) is now{' '}
+                  <span className="font-semibold text-amber-700">Deactivated</span>.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+              <p>
+                • Agar student ne <strong>school permanently leave</strong> kar diya hai, toh aap{' '}
+                <strong className="text-red-700">Remove Permanently</strong> par click karke unka poora student, attendance aur leave data delete kar sakte hain.
+              </p>
+              <p>
+                • Agar sirf temporary deactivate rakhna hai (past attendance records save rakhne ke liye), toh{' '}
+                <strong>Decline (Keep Deactivated)</strong> par click karein.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 text-xs">
+              <button
+                type="button"
+                disabled={isRemovingStudent}
+                onClick={() => {
+                  setSuccessMessage(`Student "${removePromptStudent.fullName}" kept deactivated (historical records preserved).`);
+                  setRemovePromptStudent(null);
+                  setTimeout(() => setSuccessMessage(''), 3000);
+                }}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold"
+              >
+                Decline (Keep Deactivated)
+              </button>
+              <button
+                type="button"
+                disabled={isRemovingStudent || !isOnline}
+                onClick={handleConfirmPermanentDelete}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isRemovingStudent ? 'Removing...' : 'Remove Permanently'}</span>
               </button>
             </div>
           </div>

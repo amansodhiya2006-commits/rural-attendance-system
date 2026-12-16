@@ -2,7 +2,9 @@ export const PERSON_NAME_REGEX = /^[A-Za-z .'-]+$/;
 export const DIGITS_ONLY_REGEX = /^[0-9]+$/;
 export const INDIAN_MOBILE_REGEX = /^(\+91[-\s]?)?[6-9]\d{9}$/;
 export const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
-export const ADMISSION_NO_REGEX = /^[A-Za-z0-9-]+$/;
+export const SCHOLAR_NO_REGEX = /^[A-Za-z0-9-]+$/;
+export const ADMISSION_NO_REGEX = SCHOLAR_NO_REGEX;
+export const DATE_OR_YEAR_IN_CODE_REGEX = /(19|20|21)\d{2}|\d{6,}/;
 export const CLASS_NAME_REGEX = /^[A-Za-z0-9 -]+$/;
 export const SECTION_REGEX = /^[A-Za-z0-9]{1,5}$/;
 export const ACADEMIC_YEAR_REGEX = /^\d{4}-\d{4}$/;
@@ -54,15 +56,20 @@ export function validateEmailWithDomain(value, allowedDomains = ['ruraledu.in', 
   return '';
 }
 
-export function validateAdmissionNumber(value) {
+export function validateScholarNumber(value) {
   const trimmed = (value || '').trim();
-  if (!trimmed) return 'Admission number is required.';
-  if (trimmed.length < 3) return 'Admission number must be at least 3 characters.';
-  if (!ADMISSION_NO_REGEX.test(trimmed)) {
-    return 'Admission number may contain only letters, numbers, and hyphens.';
+  if (!trimmed) return 'Scholar number is required.';
+  if (trimmed.length < 3) return 'Scholar number must be at least 3 characters.';
+  if (!SCHOLAR_NO_REGEX.test(trimmed)) {
+    return 'Scholar number may contain only letters, numbers, and hyphens.';
+  }
+  if (DATE_OR_YEAR_IN_CODE_REGEX.test(trimmed)) {
+    return 'Scholar number must not contain any year or date value (use series format like SCH-001).';
   }
   return '';
 }
+
+export const validateAdmissionNumber = validateScholarNumber;
 
 export function validateClassFields({ className, section, academicYear }) {
   if (!className || className.trim().length < 2 || !CLASS_NAME_REGEX.test(className.trim())) {

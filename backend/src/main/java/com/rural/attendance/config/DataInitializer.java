@@ -132,14 +132,14 @@ public class DataInitializer implements CommandLineRunner {
 
         // 5. Seed Students for Class 5A
         String[][] students5A = {
-            {"ADM-2026-501", "Aarav Sharma", "Male", "01", "STU-QR-501-AARAV", "Mukesh Sharma", "+91 98111 00001"},
-            {"ADM-2026-502", "Diya Patel", "Female", "02", "STU-QR-502-DIYA", "Ramesh Patel", "+91 98111 00002"},
-            {"ADM-2026-503", "Ananya Verma", "Female", "03", "STU-QR-503-ANANYA", "Suresh Verma", "+91 98111 00003"},
-            {"ADM-2026-504", "Kabir Yadav", "Male", "04", "STU-QR-504-KABIR", "Dinesh Yadav", "+91 98111 00004"},
-            {"ADM-2026-505", "Ishaan Mehra", "Male", "05", "STU-QR-505-ISHAAN", "Vikram Mehra", "+91 98111 00005"},
-            {"ADM-2026-506", "Pooja Kushwaha", "Female", "06", "STU-QR-506-POOJA", "Harish Kushwaha", "+91 98111 00006"},
-            {"ADM-2026-507", "Rohan Lodhi", "Male", "07", "STU-QR-507-ROHAN", "Ramdayal Lodhi", "+91 98111 00007"},
-            {"ADM-2026-508", "Meera Sen", "Female", "08", "STU-QR-508-MEERA", "Kamal Sen", "+91 98111 00008"}
+            {"SCH-001", "Aarav Sharma", "Male", "01", "STU-QR-501-AARAV", "Mukesh Sharma", "+91 98111 00001"},
+            {"SCH-002", "Diya Patel", "Female", "02", "STU-QR-502-DIYA", "Ramesh Patel", "+91 98111 00002"},
+            {"SCH-003", "Ananya Verma", "Female", "03", "STU-QR-503-ANANYA", "Suresh Verma", "+91 98111 00003"},
+            {"SCH-004", "Kabir Yadav", "Male", "04", "STU-QR-504-KABIR", "Dinesh Yadav", "+91 98111 00004"},
+            {"SCH-005", "Ishaan Mehra", "Male", "05", "STU-QR-505-ISHAAN", "Vikram Mehra", "+91 98111 00005"},
+            {"SCH-006", "Pooja Kushwaha", "Female", "06", "STU-QR-506-POOJA", "Harish Kushwaha", "+91 98111 00006"},
+            {"SCH-007", "Rohan Lodhi", "Male", "07", "STU-QR-507-ROHAN", "Ramdayal Lodhi", "+91 98111 00007"},
+            {"SCH-008", "Meera Sen", "Female", "08", "STU-QR-508-MEERA", "Kamal Sen", "+91 98111 00008"}
         };
 
         for (String[] data : students5A) {
@@ -159,10 +159,10 @@ public class DataInitializer implements CommandLineRunner {
 
         // Seed Students for Class 6A
         String[][] students6A = {
-            {"ADM-2026-601", "Tanmay Joshi", "Male", "01", "STU-QR-601-TANMAY", "Pawan Joshi", "+91 98111 00009"},
-            {"ADM-2026-602", "Priya Malviya", "Female", "02", "STU-QR-602-PRIYA", "Ashok Malviya", "+91 98111 00010"},
-            {"ADM-2026-603", "Rahul Chouhan", "Male", "03", "STU-QR-603-RAHUL", "Mohan Chouhan", "+91 98111 00011"},
-            {"ADM-2026-604", "Sneha Ahirwar", "Female", "04", "STU-QR-604-SNEHA", "Babulal Ahirwar", "+91 98111 00012"}
+            {"SCH-009", "Tanmay Joshi", "Male", "01", "STU-QR-601-TANMAY", "Pawan Joshi", "+91 98111 00009"},
+            {"SCH-010", "Priya Malviya", "Female", "02", "STU-QR-602-PRIYA", "Ashok Malviya", "+91 98111 00010"},
+            {"SCH-011", "Rahul Chouhan", "Male", "03", "STU-QR-603-RAHUL", "Mohan Chouhan", "+91 98111 00011"},
+            {"SCH-012", "Sneha Ahirwar", "Female", "04", "STU-QR-604-SNEHA", "Babulal Ahirwar", "+91 98111 00012"}
         };
 
         for (String[] data : students6A) {

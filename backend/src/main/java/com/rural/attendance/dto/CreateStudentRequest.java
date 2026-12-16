@@ -7,9 +7,9 @@ import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 
 public class CreateStudentRequest {
-    @NotBlank(message = "Admission number is required")
-    @Size(min = 3, max = 50, message = "Admission number must be between 3 and 50 characters")
-    @Pattern(regexp = "^[A-Za-z0-9-]+$", message = "Admission number must contain only letters, numbers, and hyphens")
+    @NotBlank(message = "Scholar number is required")
+    @Size(min = 3, max = 50, message = "Scholar number must be between 3 and 50 characters")
+    @Pattern(regexp = "^[A-Za-z0-9-]+$", message = "Scholar number must contain only letters, numbers, and hyphens")
     private String admissionNumber;
 
     @NotBlank(message = "Full name is required")

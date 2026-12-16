@@ -15,9 +15,13 @@ import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -554,13 +558,84 @@ class AttendanceSyncAndReportTests {
                                 {
                                   "defaultClassId": 1,
                                   "rows": [
-                                    {"admissionNumber":"CSV-2026-991","fullName":"Aarav Meena","rollNumber":"41","gender":"Male","guardianPhone":"9826011122"},
-                                    {"admissionNumber":"CSV-2026-992","fullName":"Bad123Name","rollNumber":"42"}
+                                    {"scholarNumber":"SCH-991","fullName":"Aarav Meena","rollNumber":"41","gender":"Male","guardianPhone":"9826011122"},
+                                    {"scholarNumber":"SCH-992","fullName":"Bad123Name","rollNumber":"42"}
                                   ]
                                 }
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.importedCount").value(1))
                 .andExpect(jsonPath("$.data.skippedCount").value(1));
+    }
+
+    @Test
+    void scholarNumberSeriesValidation_andDeactivateThenPermanentRemove_shouldWork() throws Exception {
+        String adminToken = loginAs("admin", "admin123");
+
+        // 1. Next scholar number follows SCH-xxx series with no year/date
+        mockMvc.perform(get("/students/next-scholar-number")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", matchesPattern("^SCH-\\d{3,}$")));
+
+        // 2. Reject scholar numbers containing year/date
+        String datedScholar = """
+                {
+                  "admissionNumber": "ADM-2026-888",
+                  "fullName": "Test Student",
+                  "gender": "Male",
+                  "rollNumber": "55",
+                  "classId": 1,
+                  "guardianName": "Guardian Test",
+                  "guardianPhone": "9811199988"
+                }
+                """;
+        mockMvc.perform(post("/students")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(datedScholar))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("year or date")));
+
+        // 3. Create valid series student, verify cannot delete while active, then deactivate + remove permanently
+        String validScholar = """
+                {
+                  "admissionNumber": "SCH-998",
+                  "fullName": "Leaving Student",
+                  "gender": "Female",
+                  "rollNumber": "56",
+                  "classId": 1,
+                  "guardianName": "Parent Name",
+                  "guardianPhone": "9811199977"
+                }
+                """;
+        String createRes = mockMvc.perform(post("/students")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(validScholar))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        long studentId = objectMapper.readTree(createRes).get("data").get("id").asLong();
+
+        // Active student cannot be deleted directly
+        mockMvc.perform(delete("/students/" + studentId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+
+        // Deactivate first
+        mockMvc.perform(patch("/students/" + studentId + "/toggle-active")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.active").value(false));
+
+        // Now permanent removal succeeds
+        mockMvc.perform(delete("/students/" + studentId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        // Confirm deleted from DB
+        mockMvc.perform(get("/students/" + studentId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound());
     }
 }

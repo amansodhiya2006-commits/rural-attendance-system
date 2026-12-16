@@ -449,7 +449,7 @@ export default function QRAttendance() {
                   {lastScannedStudent.fullName}
                 </h3>
                 <p className="text-xs text-slate-600 font-mono mt-0.5">
-                  Adm: {lastScannedStudent.admissionNumber} • Roll: {lastScannedStudent.rollNumber || 'N/A'}
+                  Sch: {lastScannedStudent.admissionNumber} • Roll: {lastScannedStudent.rollNumber || 'N/A'}
                 </p>
                 <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-900 text-xs font-bold">
                   ● Marked Present

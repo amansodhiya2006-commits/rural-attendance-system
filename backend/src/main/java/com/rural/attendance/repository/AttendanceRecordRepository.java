@@ -2,6 +2,7 @@ package com.rural.attendance.repository;
 
 import com.rural.attendance.entity.AttendanceRecord;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -38,4 +39,8 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
 
     @Query("SELECT COUNT(r) FROM AttendanceRecord r WHERE r.session.schoolClass.id = :classId AND r.session.attendanceDate = :date AND r.status = :status")
     long countTodayByClassAndStatus(@Param("classId") Long classId, @Param("date") LocalDate date, @Param("status") String status);
+
+    @Modifying
+    @Query("DELETE FROM AttendanceRecord r WHERE r.student.id = :studentId")
+    void deleteByStudentId(@Param("studentId") Long studentId);
 }

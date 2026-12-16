@@ -74,6 +74,13 @@ export async function getCachedStudentById(studentId) {
   return db.get('cached_students', Number(studentId));
 }
 
+export async function removeCachedStudent(studentId) {
+  const db = await getDb();
+  const tx = db.transaction('cached_students', 'readwrite');
+  await tx.store.delete(Number(studentId));
+  await tx.done;
+}
+
 export async function findCachedStudentByQr(qrCodeUuid) {
   const db = await getDb();
   const index = db.transaction('cached_students').store.index('qrCodeUuid');

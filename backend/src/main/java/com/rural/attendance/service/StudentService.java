@@ -10,7 +10,10 @@ import com.rural.attendance.entity.User;
 import com.rural.attendance.exception.BadRequestException;
 import com.rural.attendance.exception.ConflictException;
 import com.rural.attendance.exception.ResourceNotFoundException;
+import com.rural.attendance.repository.AttendanceAuditLogRepository;
+import com.rural.attendance.repository.AttendanceRecordRepository;
 import com.rural.attendance.repository.ClassRepository;
+import com.rural.attendance.repository.LeaveApplicationRepository;
 import com.rural.attendance.repository.StudentRepository;
 import com.rural.attendance.repository.TeacherClassAssignmentRepository;
 import org.springframework.security.access.AccessDeniedException;
@@ -21,21 +24,35 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 public class StudentService {
 
+    private static final Pattern SCHOLAR_SERIES_PATTERN = Pattern.compile("^SCH-(\\d+)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DATE_OR_YEAR_PATTERN = Pattern.compile(".*((19|20|21)\\d{2}|\\d{6,}).*");
+
     private final StudentRepository studentRepository;
     private final ClassRepository classRepository;
     private final TeacherClassAssignmentRepository assignmentRepository;
+    private final AttendanceAuditLogRepository auditLogRepository;
+    private final AttendanceRecordRepository recordRepository;
+    private final LeaveApplicationRepository leaveApplicationRepository;
 
     public StudentService(StudentRepository studentRepository,
                           ClassRepository classRepository,
-                          TeacherClassAssignmentRepository assignmentRepository) {
+                          TeacherClassAssignmentRepository assignmentRepository,
+                          AttendanceAuditLogRepository auditLogRepository,
+                          AttendanceRecordRepository recordRepository,
+                          LeaveApplicationRepository leaveApplicationRepository) {
         this.studentRepository = studentRepository;
         this.classRepository = classRepository;
         this.assignmentRepository = assignmentRepository;
+        this.auditLogRepository = auditLogRepository;
+        this.recordRepository = recordRepository;
+        this.leaveApplicationRepository = leaveApplicationRepository;
     }
 
     private void verifyClassAccess(User currentUser, Long classId) {
@@ -108,17 +125,54 @@ public class StudentService {
         return toDto(student);
     }
 
+    private void validateScholarNumberNoDate(String scholarNo) {
+        if (scholarNo == null || !scholarNo.matches("^[A-Za-z0-9-]{3,50}$")) {
+            throw new BadRequestException("Invalid scholar number '" + scholarNo + "'");
+        }
+        if (DATE_OR_YEAR_PATTERN.matcher(scholarNo).matches()) {
+            throw new BadRequestException(
+                    "Scholar number must not contain a year or date value (use series format like SCH-001)"
+            );
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public String generateNextScholarNumber() {
+        int maxSeq = 0;
+        for (Student s : studentRepository.findAll()) {
+            String code = s.getAdmissionNumber();
+            if (code == null) continue;
+            Matcher m = SCHOLAR_SERIES_PATTERN.matcher(code.trim());
+            if (m.matches()) {
+                try {
+                    int val = Integer.parseInt(m.group(1));
+                    if (val > maxSeq) maxSeq = val;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        int nextSeq = maxSeq + 1;
+        String candidate = String.format("SCH-%03d", nextSeq);
+        while (studentRepository.existsByAdmissionNumber(candidate)) {
+            nextSeq++;
+            candidate = String.format("SCH-%03d", nextSeq);
+        }
+        return candidate;
+    }
+
     @Transactional
     public StudentDto createStudent(CreateStudentRequest request) {
-        if (studentRepository.existsByAdmissionNumber(request.getAdmissionNumber().trim())) {
-            throw new ConflictException("Admission number already exists: " + request.getAdmissionNumber());
+        String scholarNo = request.getAdmissionNumber() != null ? request.getAdmissionNumber().trim() : "";
+        validateScholarNumberNoDate(scholarNo);
+        if (studentRepository.existsByAdmissionNumber(scholarNo)) {
+            throw new ConflictException("Scholar number already exists: " + scholarNo);
         }
 
         ClassEntity classEntity = classRepository.findById(request.getClassId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
 
         Student student = new Student();
-        student.setAdmissionNumber(request.getAdmissionNumber().trim());
+        student.setAdmissionNumber(scholarNo);
         student.setFullName(request.getFullName().trim());
         student.setGender(request.getGender());
         student.setDateOfBirth(request.getDateOfBirth());
@@ -140,11 +194,13 @@ public class StudentService {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
 
-        if (!student.getAdmissionNumber().equalsIgnoreCase(request.getAdmissionNumber().trim())) {
-            if (studentRepository.existsByAdmissionNumber(request.getAdmissionNumber().trim())) {
-                throw new ConflictException("Admission number already in use by another student");
+        String scholarNo = request.getAdmissionNumber() != null ? request.getAdmissionNumber().trim() : "";
+        validateScholarNumberNoDate(scholarNo);
+        if (!student.getAdmissionNumber().equalsIgnoreCase(scholarNo)) {
+            if (studentRepository.existsByAdmissionNumber(scholarNo)) {
+                throw new ConflictException("Scholar number already in use by another student");
             }
-            student.setAdmissionNumber(request.getAdmissionNumber().trim());
+            student.setAdmissionNumber(scholarNo);
         }
 
         ClassEntity classEntity = classRepository.findById(request.getClassId())
@@ -171,6 +227,19 @@ public class StudentService {
     }
 
     @Transactional
+    public void deleteStudentPermanently(Long id) {
+        Student student = studentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
+        if (Boolean.TRUE.equals(student.getActive())) {
+            throw new BadRequestException("Please deactivate the student before permanently removing their records.");
+        }
+        auditLogRepository.deleteByStudentId(id);
+        recordRepository.deleteByStudentId(id);
+        leaveApplicationRepository.deleteByStudentId(id);
+        studentRepository.delete(student);
+    }
+
+    @Transactional
     public StudentDto regenerateQrCode(Long id) {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
@@ -194,16 +263,17 @@ public class StudentService {
         for (StudentImportRequest.StudentCsvRowDto row : rows) {
             rowIndex++;
             try {
-                String admNo = row.getAdmissionNumber() != null ? row.getAdmissionNumber().trim() : "";
+                String rawScholar = (row.getScholarNumber() != null && !row.getScholarNumber().isBlank())
+                        ? row.getScholarNumber()
+                        : row.getAdmissionNumber();
+                String scholarNo = rawScholar != null ? rawScholar.trim() : "";
                 String fullName = row.getFullName() != null ? row.getFullName().trim() : "";
-                if (!admNo.matches("^[A-Za-z0-9-]{3,50}$")) {
-                    throw new BadRequestException("Invalid admission number '" + admNo + "'");
-                }
+                validateScholarNumberNoDate(scholarNo);
                 if (!fullName.matches("^[A-Za-z .'-]{2,120}$")) {
                     throw new BadRequestException("Invalid student name '" + fullName + "' (letters only)");
                 }
-                if (studentRepository.existsByAdmissionNumber(admNo)) {
-                    throw new ConflictException("Admission number already exists: " + admNo);
+                if (studentRepository.existsByAdmissionNumber(scholarNo)) {
+                    throw new ConflictException("Scholar number already exists: " + scholarNo);
                 }
 
                 String rollNo = row.getRollNumber() != null ? row.getRollNumber().trim() : "";
@@ -242,7 +312,7 @@ public class StudentService {
                 }
 
                 Student student = new Student();
-                student.setAdmissionNumber(admNo);
+                student.setAdmissionNumber(scholarNo);
                 student.setFullName(fullName);
                 String gender = row.getGender() != null ? row.getGender().trim() : "";
                 student.setGender(gender.matches("^(Male|Female|Other)$") ? gender : "Male");

@@ -219,7 +219,7 @@ class AuthAndValidationTests {
         // 2. Numbers inside student fullName should be rejected
         String numericStudentName = """
                 {
-                  "admissionNumber": "ADM-2026-991",
+                  "admissionNumber": "SCH-991",
                   "fullName": "Aarav123",
                   "gender": "Male",
                   "rollNumber": "12",
@@ -238,7 +238,7 @@ class AuthAndValidationTests {
         // 3. Letters inside rollNumber & invalid phone number should be rejected
         String invalidNumberFields = """
                 {
-                  "admissionNumber": "ADM-2026-992",
+                  "admissionNumber": "SCH-992",
                   "fullName": "Aarav Verma",
                   "gender": "Male",
                   "rollNumber": "ABC",

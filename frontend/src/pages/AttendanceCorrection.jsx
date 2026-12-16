@@ -300,7 +300,7 @@ export default function AttendanceCorrection() {
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/50 text-slate-600 uppercase text-[11px] font-semibold border-b border-slate-200">
               <tr>
-                <th className="px-5 py-3">Adm. No</th>
+                <th className="px-5 py-3">Sch. No</th>
                 <th className="px-5 py-3">Student Name</th>
                 <th className="px-5 py-3">Roll No</th>
                 <th className="px-5 py-3">Recorded Status</th>
@@ -366,7 +366,7 @@ export default function AttendanceCorrection() {
               Correct Attendance Record
             </h3>
             <p className="text-xs text-slate-500 mb-4">
-              Student: <span className="font-bold text-slate-800">{selectedRecord.fullName}</span> (Adm:{' '}
+              Student: <span className="font-bold text-slate-800">{selectedRecord.fullName}</span> (Sch:{' '}
               {selectedRecord.admissionNumber})
               {dailyReport?.period && (
                 <>

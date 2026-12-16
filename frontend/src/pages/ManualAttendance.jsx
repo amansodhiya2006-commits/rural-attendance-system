@@ -351,7 +351,7 @@ export default function ManualAttendance() {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Filter students by name, admission no, or roll number..."
+          placeholder="Filter students by name, scholar no, or roll number..."
           className="w-full text-xs border-none focus:outline-none focus:ring-0 text-slate-800"
         />
       </div>
@@ -377,7 +377,7 @@ export default function ManualAttendance() {
                     <div>
                       <h4 className="text-xs font-bold text-slate-900">{s.fullName}</h4>
                       <p className="text-[11px] text-slate-500 font-mono">
-                        Adm: {s.admissionNumber} {s.gender ? `• ${s.gender}` : ''}
+                        Sch: {s.admissionNumber} {s.gender ? `• ${s.gender}` : ''}
                       </p>
                       {leaveByStudent[s.id] && (
                         <span
@@ -500,7 +500,7 @@ export default function ManualAttendance() {
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Upload Attendance CSV Data</h3>
                   <p className="text-[11px] text-slate-500">
-                    Supports columns: admissionNumber, studentName, rollNumber, status (PRESENT / ABSENT / LEAVE), remarks
+                    Supports columns: scholarNumber (or admissionNumber), studentName, rollNumber, status (PRESENT / ABSENT / LEAVE), remarks
                   </p>
                 </div>
               </div>
@@ -549,7 +549,7 @@ export default function ManualAttendance() {
                         }));
 
                         const enrichedRows = rows.map((row) => {
-                          const adm = getCsvField(row, ['admissionNumber', 'admission_number', 'admNo', 'adm_no']);
+                          const adm = getCsvField(row, ['scholarNumber', 'scholar_number', 'scholarNo', 'scholar_no', 'admissionNumber', 'admission_number', 'admNo', 'adm_no']);
                           const name = getCsvField(row, ['studentName', 'fullName', 'full_name', 'name']);
                           const roll = getCsvField(row, ['rollNumber', 'roll_number', 'roll']);
                           const rawStatus = getCsvField(row, ['status', 'attendanceStatus', 'attendance']).toUpperCase();
@@ -592,7 +592,7 @@ export default function ManualAttendance() {
                   type="button"
                   onClick={() => {
                     const sampleLines = [
-                      'admissionNumber,studentName,rollNumber,status,remarks',
+                      'scholarNumber,studentName,rollNumber,status,remarks',
                       ...students.map((st, idx) => `${st.admissionNumber},"${st.fullName}",${st.rollNumber || idx + 1},PRESENT,`),
                     ].join('\n');
                     const blob = new Blob([sampleLines], { type: 'text/csv;charset=utf-8;' });

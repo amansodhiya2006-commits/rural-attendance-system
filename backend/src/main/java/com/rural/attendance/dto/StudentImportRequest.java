@@ -17,6 +17,7 @@ public class StudentImportRequest {
 
     public static class StudentCsvRowDto {
         private String admissionNumber;
+        private String scholarNumber;
         private String fullName;
         private String gender;
         private String rollNumber;
@@ -30,6 +31,9 @@ public class StudentImportRequest {
 
         public String getAdmissionNumber() { return admissionNumber; }
         public void setAdmissionNumber(String admissionNumber) { this.admissionNumber = admissionNumber; }
+
+        public String getScholarNumber() { return scholarNumber; }
+        public void setScholarNumber(String scholarNumber) { this.scholarNumber = scholarNumber; }
 
         public String getFullName() { return fullName; }
         public void setFullName(String fullName) { this.fullName = fullName; }
