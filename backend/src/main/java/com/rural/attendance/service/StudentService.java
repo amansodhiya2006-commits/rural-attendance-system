@@ -9,13 +9,21 @@ import com.rural.attendance.entity.Student;
 import com.rural.attendance.entity.User;
 import com.rural.attendance.exception.BadRequestException;
 import com.rural.attendance.exception.ConflictException;
-import com.rural.attendance.exception.ResourceNotFoundException;
 import com.rural.attendance.entity.AttendanceRecord;
+import com.rural.attendance.entity.ClassEntity;
+import com.rural.attendance.entity.Student;
+import com.rural.attendance.entity.StudentEnrollment;
+import com.rural.attendance.entity.User;
+import com.rural.attendance.exception.BadRequestException;
+import com.rural.attendance.exception.ConflictException;
+import com.rural.attendance.exception.ResourceNotFoundException;
 import com.rural.attendance.repository.AttendanceAuditLogRepository;
+import com.rural.attendance.repository.AttendanceCorrectionRequestRepository;
 import com.rural.attendance.repository.AttendanceRecordRepository;
 import com.rural.attendance.repository.ClassRepository;
 import com.rural.attendance.repository.GuardianNoticeRepository;
 import com.rural.attendance.repository.LeaveApplicationRepository;
+import com.rural.attendance.repository.StudentEnrollmentRepository;
 import com.rural.attendance.repository.StudentRepository;
 import com.rural.attendance.repository.TeacherClassAssignmentRepository;
 import org.springframework.security.access.AccessDeniedException;
@@ -44,6 +52,8 @@ public class StudentService {
     private final AttendanceRecordRepository recordRepository;
     private final LeaveApplicationRepository leaveApplicationRepository;
     private final GuardianNoticeRepository guardianNoticeRepository;
+    private final StudentEnrollmentRepository enrollmentRepository;
+    private final AttendanceCorrectionRequestRepository correctionRequestRepository;
 
     public StudentService(StudentRepository studentRepository,
                           ClassRepository classRepository,
@@ -51,7 +61,9 @@ public class StudentService {
                           AttendanceAuditLogRepository auditLogRepository,
                           AttendanceRecordRepository recordRepository,
                           LeaveApplicationRepository leaveApplicationRepository,
-                          GuardianNoticeRepository guardianNoticeRepository) {
+                          GuardianNoticeRepository guardianNoticeRepository,
+                          StudentEnrollmentRepository enrollmentRepository,
+                          AttendanceCorrectionRequestRepository correctionRequestRepository) {
         this.studentRepository = studentRepository;
         this.classRepository = classRepository;
         this.assignmentRepository = assignmentRepository;
@@ -59,6 +71,8 @@ public class StudentService {
         this.recordRepository = recordRepository;
         this.leaveApplicationRepository = leaveApplicationRepository;
         this.guardianNoticeRepository = guardianNoticeRepository;
+        this.enrollmentRepository = enrollmentRepository;
+        this.correctionRequestRepository = correctionRequestRepository;
     }
 
     private void verifyClassAccess(User currentUser, Long classId) {
@@ -187,91 +201,166 @@ public class StudentService {
     }
 
     @Transactional
-    public StudentDto createStudent(CreateStudentRequest request) {
+    public StudentDto createStudent(CreateStudentRequest request, User currentUser) {
+        ClassEntity classEntity = classRepository.findById(request.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
+        verifyClassAccess(currentUser, classEntity.getId());
+
         String scholarNo = request.getAdmissionNumber() != null ? request.getAdmissionNumber().trim() : "";
         validateScholarNumberNoDate(scholarNo);
         if (studentRepository.existsByAdmissionNumber(scholarNo)) {
-            throw new ConflictException("Scholar number already exists: " + scholarNo);
+            throw new ConflictException("Scholar / Admission number already exists: " + scholarNo);
         }
 
-        ClassEntity classEntity = classRepository.findById(request.getClassId())
-                .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
+        String rollNo = request.getRollNumber() != null ? request.getRollNumber().trim() : "";
+        if (!rollNo.isEmpty() && studentRepository.existsBySchoolClassIdAndRollNumber(classEntity.getId(), rollNo)) {
+            throw new ConflictException("Roll number " + rollNo + " already exists in " + classEntity.getClassName() + " - Section " + classEntity.getSection());
+        }
 
         Student student = new Student();
+        student.setStudentCode(generateNextStudentCode());
         student.setAdmissionNumber(scholarNo);
         student.setFullName(request.getFullName().trim());
+        student.setFatherName(request.getFatherName() != null && !request.getFatherName().isBlank() ? request.getFatherName().trim() : request.getGuardianName());
+        student.setMotherName(request.getMotherName() != null ? request.getMotherName().trim() : null);
         student.setGender(request.getGender());
         student.setDateOfBirth(request.getDateOfBirth());
-        student.setRollNumber(request.getRollNumber() != null ? request.getRollNumber().trim() : null);
+        student.setPhotoData(request.getPhotoData());
+        student.setRollNumber(rollNo.isEmpty() ? null : rollNo);
         student.setSchoolClass(classEntity);
-        student.setGuardianName(request.getGuardianName());
-        student.setGuardianPhone(request.getGuardianPhone());
+        student.setAdmissionDate(request.getAdmissionDate() != null ? request.getAdmissionDate() : java.time.LocalDate.now());
+        String yearCode = (request.getAcademicYear() != null && !request.getAcademicYear().isBlank())
+                ? request.getAcademicYear().trim()
+                : classEntity.getAcademicYear();
+        student.setAcademicYear(yearCode);
+        student.setPreviousSchool(request.getPreviousSchool() != null ? request.getPreviousSchool().trim() : null);
+        student.setGuardianName(request.getGuardianName() != null && !request.getGuardianName().isBlank() ? request.getGuardianName().trim() : student.getFatherName());
+        student.setGuardianPhone(request.getGuardianPhone() != null && !request.getGuardianPhone().isBlank() ? request.getGuardianPhone().trim() : null);
+        student.setEmergencyContact(request.getEmergencyContact() != null && !request.getEmergencyContact().isBlank() ? request.getEmergencyContact().trim() : null);
         student.setGuardianEmail(request.getGuardianEmail() != null && !request.getGuardianEmail().isBlank() ? request.getGuardianEmail().trim() : null);
-        student.setActive(true);
+        student.setVillageName(request.getVillageName() != null ? request.getVillageName().trim() : null);
+        student.setCompleteAddress(request.getCompleteAddress() != null ? request.getCompleteAddress().trim() : null);
+        String statusVal = (request.getStudentStatus() != null && !request.getStudentStatus().isBlank())
+                ? request.getStudentStatus().trim().toUpperCase()
+                : "ACTIVE";
+        student.setStudentStatus(statusVal);
+        student.setActive("ACTIVE".equals(statusVal));
 
         // Generate non-sensitive, opaque QR identifier
         String qrUuid = "STU-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
         student.setQrCodeUuid(qrUuid);
 
-        return toDto(studentRepository.save(student));
+        Student saved = studentRepository.save(student);
+        syncStudentEnrollment(saved);
+        return toDto(saved);
+    }
+
+    private String generateNextStudentCode() {
+        long count = studentRepository.count() + 1;
+        return String.format("STU-%04d", count);
+    }
+
+    private void syncStudentEnrollment(Student student) {
+        String year = student.getAcademicYear() != null ? student.getAcademicYear() : student.getSchoolClass().getAcademicYear();
+        StudentEnrollment enr = enrollmentRepository.findByStudentIdAndAcademicYear(student.getId(), year)
+                .orElseGet(StudentEnrollment::new);
+        enr.setStudent(student);
+        enr.setSchoolClass(student.getSchoolClass());
+        enr.setAcademicYear(year);
+        enr.setRollNumber(student.getRollNumber());
+        enr.setStatus(student.getStudentStatus() != null ? student.getStudentStatus() : "ACTIVE");
+        enrollmentRepository.save(enr);
     }
 
     @Transactional
-    public StudentDto updateStudent(Long id, CreateStudentRequest request) {
+    public StudentDto updateStudent(Long id, CreateStudentRequest request, User currentUser) {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
+        verifyClassAccess(currentUser, student.getSchoolClass().getId());
+
+        ClassEntity classEntity = classRepository.findById(request.getClassId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
+        verifyClassAccess(currentUser, classEntity.getId());
 
         String scholarNo = request.getAdmissionNumber() != null ? request.getAdmissionNumber().trim() : "";
         validateScholarNumberNoDate(scholarNo);
         if (!student.getAdmissionNumber().equalsIgnoreCase(scholarNo)) {
             if (studentRepository.existsByAdmissionNumber(scholarNo)) {
-                throw new ConflictException("Scholar number already in use by another student");
+                throw new ConflictException("Scholar / Admission number already in use by another student");
             }
             student.setAdmissionNumber(scholarNo);
         }
 
-        ClassEntity classEntity = classRepository.findById(request.getClassId())
-                .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
+        String rollNo = request.getRollNumber() != null ? request.getRollNumber().trim() : "";
+        if (!rollNo.isEmpty() && studentRepository.existsBySchoolClassIdAndRollNumberAndIdNot(classEntity.getId(), rollNo, student.getId())) {
+            throw new ConflictException("Roll number " + rollNo + " already exists in " + classEntity.getClassName() + " - Section " + classEntity.getSection());
+        }
 
         student.setFullName(request.getFullName().trim());
+        if (request.getFatherName() != null) student.setFatherName(request.getFatherName().trim());
+        if (request.getMotherName() != null) student.setMotherName(request.getMotherName().trim());
         student.setGender(request.getGender());
         student.setDateOfBirth(request.getDateOfBirth());
-        student.setRollNumber(request.getRollNumber());
+        if (request.getPhotoData() != null) student.setPhotoData(request.getPhotoData());
+        student.setRollNumber(rollNo.isEmpty() ? null : rollNo);
         student.setSchoolClass(classEntity);
-        student.setGuardianName(request.getGuardianName());
-        student.setGuardianPhone(request.getGuardianPhone());
+        if (request.getAdmissionDate() != null) student.setAdmissionDate(request.getAdmissionDate());
+        if (request.getAcademicYear() != null && !request.getAcademicYear().isBlank()) {
+            student.setAcademicYear(request.getAcademicYear().trim());
+        }
+        if (request.getPreviousSchool() != null) student.setPreviousSchool(request.getPreviousSchool().trim());
+        student.setGuardianName(request.getGuardianName() != null && !request.getGuardianName().isBlank() ? request.getGuardianName().trim() : student.getFatherName());
+        student.setGuardianPhone(request.getGuardianPhone() != null && !request.getGuardianPhone().isBlank() ? request.getGuardianPhone().trim() : null);
+        student.setEmergencyContact(request.getEmergencyContact() != null && !request.getEmergencyContact().isBlank() ? request.getEmergencyContact().trim() : null);
         student.setGuardianEmail(request.getGuardianEmail() != null && !request.getGuardianEmail().isBlank() ? request.getGuardianEmail().trim() : null);
+        if (request.getVillageName() != null) student.setVillageName(request.getVillageName().trim());
+        if (request.getCompleteAddress() != null) student.setCompleteAddress(request.getCompleteAddress().trim());
+        if (request.getStudentStatus() != null && !request.getStudentStatus().isBlank()) {
+            String statusVal = request.getStudentStatus().trim().toUpperCase();
+            student.setStudentStatus(statusVal);
+            student.setActive("ACTIVE".equals(statusVal));
+        }
 
-        return toDto(studentRepository.save(student));
+        Student saved = studentRepository.save(student);
+        syncStudentEnrollment(saved);
+        return toDto(saved);
     }
 
     @Transactional
-    public StudentDto toggleStudentActive(Long id) {
+    public StudentDto toggleStudentActive(Long id, User currentUser) {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
-        // Soft deactivate preserving historical attendance records
-        student.setActive(!Boolean.TRUE.equals(student.getActive()));
-        return toDto(studentRepository.save(student));
+        verifyClassAccess(currentUser, student.getSchoolClass().getId());
+        boolean nextActive = !Boolean.TRUE.equals(student.getActive());
+        student.setActive(nextActive);
+        student.setStudentStatus(nextActive ? "ACTIVE" : "INACTIVE");
+        Student saved = studentRepository.save(student);
+        syncStudentEnrollment(saved);
+        return toDto(saved);
     }
 
     @Transactional
-    public void deleteStudentPermanently(Long id) {
+    public void deleteStudentPermanently(Long id, User currentUser) {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
+        verifyClassAccess(currentUser, student.getSchoolClass().getId());
         if (Boolean.TRUE.equals(student.getActive())) {
             throw new BadRequestException("Please deactivate the student before permanently removing their records.");
         }
+        correctionRequestRepository.deleteByStudentId(id);
         auditLogRepository.deleteByStudentId(id);
         recordRepository.deleteByStudentId(id);
         leaveApplicationRepository.deleteByStudentId(id);
         guardianNoticeRepository.deleteByStudentId(id);
+        enrollmentRepository.deleteByStudentId(id);
         studentRepository.delete(student);
     }
 
     @Transactional
-    public StudentDto regenerateQrCode(Long id) {
+    public StudentDto regenerateQrCode(Long id, User currentUser) {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + id));
+        verifyClassAccess(currentUser, student.getSchoolClass().getId());
 
         String newQrUuid = "STU-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase();
         student.setQrCodeUuid(newQrUuid);
@@ -311,8 +400,8 @@ public class StudentService {
                 }
 
                 String guardianPhone = row.getGuardianPhone() != null ? row.getGuardianPhone().trim() : "";
-                if (!guardianPhone.isEmpty() && !guardianPhone.matches("^(\\+91[\\-\\s]?)?[6-9]\\d{9}$")) {
-                    throw new BadRequestException("Invalid 10-digit Indian guardian phone: '" + guardianPhone + "'");
+                if (!guardianPhone.isEmpty() && !guardianPhone.matches("^[6-9]\\d{9}$")) {
+                    throw new BadRequestException("Guardian phone must be exactly 10 digits starting with 6, 7, 8, or 9: '" + guardianPhone + "'");
                 }
 
                 ClassEntity targetClass = null;
@@ -340,8 +429,15 @@ public class StudentService {
                     throw new BadRequestException("No matching class found for row");
                 }
 
+                if (!rollNo.isEmpty() && studentRepository.existsBySchoolClassIdAndRollNumber(targetClass.getId(), rollNo)) {
+                    throw new ConflictException("Duplicate roll number " + rollNo + " in " + targetClass.getClassName() + " - " + targetClass.getSection());
+                }
+
                 Student student = new Student();
+                student.setStudentCode(generateNextStudentCode());
                 student.setAdmissionNumber(scholarNo);
+                student.setAcademicYear(targetClass.getAcademicYear());
+                student.setStudentStatus("ACTIVE");
                 student.setFullName(fullName);
                 String gender = row.getGender() != null ? row.getGender().trim() : "";
                 student.setGender(gender.matches("^(Male|Female|Other)$") ? gender : "Male");
@@ -368,18 +464,29 @@ public class StudentService {
     public StudentDto toDto(Student s) {
         StudentDto dto = new StudentDto();
         dto.setId(s.getId());
+        dto.setStudentCode(s.getStudentCode());
         dto.setAdmissionNumber(s.getAdmissionNumber());
         dto.setFullName(s.getFullName());
+        dto.setFatherName(s.getFatherName());
+        dto.setMotherName(s.getMotherName());
         dto.setGender(s.getGender());
         dto.setDateOfBirth(s.getDateOfBirth());
+        dto.setPhotoData(s.getPhotoData());
         dto.setRollNumber(s.getRollNumber());
         dto.setClassId(s.getSchoolClass().getId());
         dto.setClassName(s.getSchoolClass().getClassName());
         dto.setSection(s.getSchoolClass().getSection());
+        dto.setAdmissionDate(s.getAdmissionDate());
+        dto.setAcademicYear(s.getAcademicYear());
+        dto.setPreviousSchool(s.getPreviousSchool());
         dto.setQrCodeUuid(s.getQrCodeUuid());
         dto.setGuardianName(s.getGuardianName());
         dto.setGuardianPhone(s.getGuardianPhone());
+        dto.setEmergencyContact(s.getEmergencyContact());
         dto.setGuardianEmail(s.getGuardianEmail());
+        dto.setVillageName(s.getVillageName());
+        dto.setCompleteAddress(s.getCompleteAddress());
+        dto.setStudentStatus(s.getStudentStatus());
         dto.setActive(s.getActive());
         return dto;
     }

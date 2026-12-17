@@ -17,7 +17,7 @@ import java.util.*;
 @Service
 public class SyncService {
 
-    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE");
+    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE", "LATE");
 
     private final AttendanceSessionRepository sessionRepository;
     private final AttendanceRecordRepository recordRepository;
@@ -26,6 +26,7 @@ public class SyncService {
     private final StudentRepository studentRepository;
     private final SyncLogRepository syncLogRepository;
     private final TeacherClassAssignmentRepository assignmentRepository;
+    private final HolidayService holidayService;
 
     public SyncService(AttendanceSessionRepository sessionRepository,
                        AttendanceRecordRepository recordRepository,
@@ -33,7 +34,8 @@ public class SyncService {
                        ClassRepository classRepository,
                        StudentRepository studentRepository,
                        SyncLogRepository syncLogRepository,
-                       TeacherClassAssignmentRepository assignmentRepository) {
+                       TeacherClassAssignmentRepository assignmentRepository,
+                       HolidayService holidayService) {
         this.sessionRepository = sessionRepository;
         this.recordRepository = recordRepository;
         this.auditLogRepository = auditLogRepository;
@@ -41,6 +43,7 @@ public class SyncService {
         this.studentRepository = studentRepository;
         this.syncLogRepository = syncLogRepository;
         this.assignmentRepository = assignmentRepository;
+        this.holidayService = holidayService;
     }
 
     private void verifyClassAccess(User currentUser, Long classId) {
@@ -87,6 +90,10 @@ public class SyncService {
                                 : LocalDate.now();
                         if (date.isAfter(LocalDate.now())) {
                             throw new BadRequestException("Cannot synchronize attendance for a future date: " + date);
+                        }
+                        String nonWorkingReason = holidayService.getNonWorkingReason(date);
+                        if (nonWorkingReason != null) {
+                            throw new BadRequestException("Cannot synchronize attendance on Holiday/Weekly Off (" + nonWorkingReason + "): " + date);
                         }
 
                         String period = sessionItem.getPeriod() != null ? sessionItem.getPeriod() : "DAILY";

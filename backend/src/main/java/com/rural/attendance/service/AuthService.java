@@ -4,8 +4,10 @@ import com.rural.attendance.dto.*;
 import com.rural.attendance.entity.User;
 import com.rural.attendance.exception.BadRequestException;
 import com.rural.attendance.exception.ResourceNotFoundException;
+import com.rural.attendance.repository.TeacherClassAssignmentRepository;
 import com.rural.attendance.repository.UserRepository;
 import com.rural.attendance.security.JwtTokenProvider;
+import com.rural.attendance.security.PasswordPolicyValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,6 +37,7 @@ public class AuthService {
 
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
+    private final TeacherClassAssignmentRepository assignmentRepository;
     private final JwtTokenProvider tokenProvider;
     private final PasswordEncoder passwordEncoder;
     private final GoogleTokenVerifierService googleTokenVerifierService;
@@ -52,6 +55,7 @@ public class AuthService {
 
     public AuthService(AuthenticationManager authenticationManager,
                        UserRepository userRepository,
+                       TeacherClassAssignmentRepository assignmentRepository,
                        JwtTokenProvider tokenProvider,
                        PasswordEncoder passwordEncoder,
                        GoogleTokenVerifierService googleTokenVerifierService,
@@ -59,6 +63,7 @@ public class AuthService {
                        SmsOtpService smsOtpService) {
         this.authenticationManager = authenticationManager;
         this.userRepository = userRepository;
+        this.assignmentRepository = assignmentRepository;
         this.tokenProvider = tokenProvider;
         this.passwordEncoder = passwordEncoder;
         this.googleTokenVerifierService = googleTokenVerifierService;
@@ -296,14 +301,11 @@ public class AuthService {
         if (!StringUtils.hasText(rawPhone)) {
             throw new BadRequestException("Mobile number is required");
         }
-        String digits = rawPhone.replaceAll("[^0-9]", "");
-        if (digits.length() == 12 && digits.startsWith("91")) {
-            digits = digits.substring(2);
+        String trimmed = rawPhone.trim();
+        if (!MOBILE_PATTERN.matcher(trimmed).matches()) {
+            throw new BadRequestException("Mobile number must be exactly 10 numeric digits starting with 6, 7, 8, or 9");
         }
-        if (!MOBILE_PATTERN.matcher(digits).matches()) {
-            throw new BadRequestException("Mobile number must be a valid 10-digit Indian number starting with 6-9");
-        }
-        return digits;
+        return trimmed;
     }
 
     private Optional<User> findUserByIdentifier(String identifier) {
@@ -312,19 +314,19 @@ public class AuthService {
         if (byUserOrEmail.isPresent()) {
             return byUserOrEmail;
         }
-        String digits = identifier.replaceAll("[^0-9]", "");
-        if (digits.length() == 12 && digits.startsWith("91")) {
-            digits = digits.substring(2);
+        Optional<User> byCode = userRepository.findByTeacherCode(trimmed.toUpperCase());
+        if (byCode.isPresent()) {
+            return byCode;
         }
-        if (MOBILE_PATTERN.matcher(digits).matches()) {
-            return userRepository.findByNormalizedPhoneNumber(digits);
+        if (MOBILE_PATTERN.matcher(trimmed).matches()) {
+            return userRepository.findByNormalizedPhoneNumber(trimmed);
         }
         return Optional.empty();
     }
 
     private AuthResponse buildAuthResponse(User user, String jwt) {
         long expiresAt = tokenProvider.getExpiryEpochMillis(jwt);
-        return new AuthResponse(
+        AuthResponse res = new AuthResponse(
                 jwt,
                 user.getId(),
                 user.getName(),
@@ -334,6 +336,9 @@ public class AuthService {
                 user.getRole(),
                 expiresAt
         );
+        res.setTeacherCode(user.getTeacherCode());
+        res.setMustChangePassword(user.getMustChangePassword());
+        return res;
     }
 
     @Transactional(readOnly = true)
@@ -369,17 +374,49 @@ public class AuthService {
                 .collect(Collectors.toList());
     }
 
+    @Transactional(readOnly = true)
+    public String generateNextTeacherCode(String role) {
+        String prefix = "ROLE_ADMIN".equals(role) ? "ADM-" : "TCH-";
+        int maxSeq = 0;
+        for (User u : userRepository.findAll()) {
+            String code = u.getTeacherCode();
+            if (code != null && code.toUpperCase().startsWith(prefix)) {
+                try {
+                    int n = Integer.parseInt(code.substring(prefix.length()).replaceAll("\\D", ""));
+                    if (n > maxSeq) maxSeq = n;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        int next = maxSeq + 1;
+        String candidate = String.format("%s%03d", prefix, next);
+        while (userRepository.existsByTeacherCode(candidate)) {
+            next++;
+            candidate = String.format("%s%03d", prefix, next);
+        }
+        return candidate;
+    }
+
     @Transactional
     public UserProfileDto createTeacher(CreateTeacherRequest request) {
-        User saved = saveNewTeacherEntity(request);
+        User saved = saveNewUserEntity(request, "ROLE_TEACHER");
         return toDto(saved);
     }
 
-    private User saveNewTeacherEntity(CreateTeacherRequest request) {
+    @Transactional
+    public UserProfileDto createUserAccount(CreateTeacherRequest request, String role) {
+        String targetRole = ("ROLE_ADMIN".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role))
+                ? "ROLE_ADMIN"
+                : "ROLE_TEACHER";
+        return toDto(saveNewUserEntity(request, targetRole));
+    }
+
+    private User saveNewUserEntity(CreateTeacherRequest request, String targetRole) {
         String username = request.getUsername().trim();
         String email = request.getEmail().trim().toLowerCase();
         String normalizedPhone = normalizeIndianMobile(request.getPhoneNumber());
 
+        PasswordPolicyValidator.validate(request.getPassword());
         validateEmailDomain(email);
 
         if (userRepository.existsByUsername(username)) {
@@ -392,16 +429,114 @@ public class AuthService {
             throw new BadRequestException("Mobile number is already registered to another user");
         }
 
-        User teacher = new User();
-        teacher.setName(request.getName().trim());
-        teacher.setUsername(username);
-        teacher.setEmail(email);
-        teacher.setPasswordHash(passwordEncoder.encode(request.getPassword()));
-        teacher.setRole("ROLE_TEACHER");
-        teacher.setPhoneNumber("+91 " + normalizedPhone);
-        teacher.setActive(true);
+        String code = (request.getTeacherCode() != null && !request.getTeacherCode().isBlank())
+                ? request.getTeacherCode().trim().toUpperCase()
+                : generateNextTeacherCode(targetRole);
+        if (userRepository.existsByTeacherCode(code)) {
+            throw new BadRequestException("Teacher / Staff ID is already assigned: " + code);
+        }
 
-        return userRepository.save(teacher);
+        User user = new User();
+        user.setName(request.getName().trim());
+        user.setUsername(username);
+        user.setEmail(email);
+        user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+        user.setRole(targetRole);
+        user.setPhoneNumber(normalizedPhone);
+        user.setTeacherCode(code);
+        user.setGender(request.getGender());
+        user.setQualification(request.getQualification());
+        user.setAddress(request.getAddress());
+        user.setJoiningDate(request.getJoiningDate() != null ? request.getJoiningDate() : java.time.LocalDate.now());
+        user.setMustChangePassword(Boolean.TRUE.equals(request.getMustChangePassword()));
+        user.setActive(true);
+
+        return userRepository.save(user);
+    }
+
+    @Transactional
+    public UserProfileDto updateUserProfile(Long userId, Map<String, Object> updates, User caller) {
+        User target = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
+        boolean isCallerAdmin = caller != null && "ROLE_ADMIN".equals(caller.getRole());
+        if (!isCallerAdmin && !caller.getId().equals(userId)) {
+            throw new org.springframework.security.access.AccessDeniedException("You can only edit your own profile");
+        }
+
+        if (updates.get("name") != null && !String.valueOf(updates.get("name")).isBlank()) {
+            String name = String.valueOf(updates.get("name")).trim();
+            if (!name.matches("^[A-Za-z .'-]{2,100}$")) {
+                throw new BadRequestException("Name must contain only letters and spaces");
+            }
+            target.setName(name);
+        }
+        if (updates.get("email") != null && !String.valueOf(updates.get("email")).isBlank()) {
+            String email = String.valueOf(updates.get("email")).trim().toLowerCase();
+            if (!email.equalsIgnoreCase(target.getEmail())) {
+                validateEmailDomain(email);
+                if (userRepository.existsByEmail(email)) {
+                    throw new BadRequestException("Email is already registered");
+                }
+                target.setEmail(email);
+            }
+        }
+        if (updates.get("phoneNumber") != null && !String.valueOf(updates.get("phoneNumber")).isBlank()) {
+            String phone = normalizeIndianMobile(String.valueOf(updates.get("phoneNumber")));
+            if (!phone.equals(target.getPhoneNumber())) {
+                if (userRepository.findByNormalizedPhoneNumber(phone).isPresent()) {
+                    throw new BadRequestException("Mobile number is already registered");
+                }
+                target.setPhoneNumber(phone);
+            }
+        }
+        if (updates.containsKey("gender")) target.setGender(updates.get("gender") != null ? String.valueOf(updates.get("gender")) : null);
+        if (updates.containsKey("qualification")) target.setQualification(updates.get("qualification") != null ? String.valueOf(updates.get("qualification")) : null);
+        if (updates.containsKey("address")) target.setAddress(updates.get("address") != null ? String.valueOf(updates.get("address")) : null);
+        if (isCallerAdmin && updates.get("joiningDate") != null && !String.valueOf(updates.get("joiningDate")).isBlank()) {
+            target.setJoiningDate(java.time.LocalDate.parse(String.valueOf(updates.get("joiningDate"))));
+        }
+
+        return toDto(userRepository.save(target));
+    }
+
+    @Transactional
+    public void changeOwnPassword(String currentPassword, String newPassword) {
+        User user = getCurrentAuthenticatedUser();
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new BadRequestException("Current password is incorrect.");
+        }
+        PasswordPolicyValidator.validate(newPassword);
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setMustChangePassword(false);
+        userRepository.save(user);
+    }
+
+    @Transactional
+    public void adminResetPassword(Long userId, String newPassword, boolean mustChange) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
+        PasswordPolicyValidator.validate(newPassword);
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setMustChangePassword(mustChange);
+        userRepository.save(user);
+    }
+
+    @Transactional
+    public void deleteTeacherOrUser(Long userId, User currentAdmin) {
+        User target = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
+        if (currentAdmin != null && currentAdmin.getId().equals(target.getId())) {
+            throw new BadRequestException("You cannot delete your own active Principal account.");
+        }
+        if (Boolean.TRUE.equals(target.getActive())) {
+            throw new BadRequestException("Please deactivate the account before deleting it permanently.");
+        }
+        assignmentRepository.deleteByTeacherId(userId);
+        try {
+            userRepository.delete(target);
+        } catch (Exception ex) {
+            throw new BadRequestException("User has historical attendance/audit records and cannot be hard-deleted; keep account deactivated instead.");
+        }
     }
 
     @Transactional
@@ -412,8 +547,8 @@ public class AuthService {
         return toDto(userRepository.save(user));
     }
 
-    private UserProfileDto toDto(User u) {
-        return new UserProfileDto(
+    public UserProfileDto toDto(User u) {
+        UserProfileDto dto = new UserProfileDto(
                 u.getId(),
                 u.getName(),
                 u.getUsername(),
@@ -422,6 +557,13 @@ public class AuthService {
                 u.getPhoneNumber(),
                 u.getActive()
         );
+        dto.setTeacherCode(u.getTeacherCode());
+        dto.setGender(u.getGender());
+        dto.setQualification(u.getQualification());
+        dto.setAddress(u.getAddress());
+        dto.setJoiningDate(u.getJoiningDate());
+        dto.setMustChangePassword(u.getMustChangePassword());
+        return dto;
     }
 
     private record OtpEntry(String otp, long expiresAt, int attempts) {}

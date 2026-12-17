@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 @Service
 public class AttendanceService {
 
-    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE");
+    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE", "LATE");
 
     private final AttendanceSessionRepository sessionRepository;
     private final AttendanceRecordRepository recordRepository;
@@ -25,19 +25,25 @@ public class AttendanceService {
     private final ClassRepository classRepository;
     private final StudentRepository studentRepository;
     private final TeacherClassAssignmentRepository assignmentRepository;
+    private final HolidayService holidayService;
+    private final AttendanceCorrectionRequestRepository correctionRequestRepository;
 
     public AttendanceService(AttendanceSessionRepository sessionRepository,
                              AttendanceRecordRepository recordRepository,
                              AttendanceAuditLogRepository auditLogRepository,
                              ClassRepository classRepository,
                              StudentRepository studentRepository,
-                             TeacherClassAssignmentRepository assignmentRepository) {
+                             TeacherClassAssignmentRepository assignmentRepository,
+                             HolidayService holidayService,
+                             AttendanceCorrectionRequestRepository correctionRequestRepository) {
         this.sessionRepository = sessionRepository;
         this.recordRepository = recordRepository;
         this.auditLogRepository = auditLogRepository;
         this.classRepository = classRepository;
         this.studentRepository = studentRepository;
         this.assignmentRepository = assignmentRepository;
+        this.holidayService = holidayService;
+        this.correctionRequestRepository = correctionRequestRepository;
     }
 
     private void verifyClassAccess(User currentUser, Long classId) {
@@ -54,6 +60,12 @@ public class AttendanceService {
         if (date == null || !date.equals(today)) {
             throw new BadRequestException(
                     "Attendance can only be marked for today's date (" + today + "). Use Attendance Correction to update past records."
+            );
+        }
+        String holidayReason = holidayService.getNonWorkingReason(date);
+        if (holidayReason != null) {
+            throw new BadRequestException(
+                    "Today (" + date + ") is marked as non-working / Holiday: " + holidayReason + ". Attendance is discarded and excluded from reports."
             );
         }
     }
@@ -210,6 +222,14 @@ public class AttendanceService {
 
         verifyClassAccess(currentUser, record.getSession().getSchoolClass().getId());
 
+        boolean isAdmin = currentUser != null && "ROLE_ADMIN".equals(currentUser.getRole());
+        LocalDate recordDate = record.getSession().getAttendanceDate();
+        if (!isAdmin && recordDate != null && !recordDate.equals(LocalDate.now())) {
+            throw new AccessDeniedException(
+                    "Teachers can only edit today's (" + LocalDate.now() + ") attendance directly. Submit a Past-Date Correction Request for Principal approval."
+            );
+        }
+
         String oldStatus = record.getStatus();
         String newStatus = request.getNewStatus().trim().toUpperCase();
 
@@ -238,6 +258,114 @@ public class AttendanceService {
         return toRecordDto(updated);
     }
 
+    @Transactional
+    public Map<String, Object> submitPastDateCorrectionRequest(AttendanceCorrectionRequest request, User currentUser) {
+        AttendanceRecord record = recordRepository.findById(request.getRecordId())
+                .orElseThrow(() -> new ResourceNotFoundException("Attendance record not found with id: " + request.getRecordId()));
+        verifyClassAccess(currentUser, record.getSession().getSchoolClass().getId());
+
+        String requestedStatus = request.getNewStatus() != null ? request.getNewStatus().trim().toUpperCase() : "";
+        if (!VALID_STATUSES.contains(requestedStatus)) {
+            throw new BadRequestException("Invalid attendance status: " + request.getNewStatus());
+        }
+        if (request.getChangeReason() == null || request.getChangeReason().isBlank()) {
+            throw new BadRequestException("Correction reason is required.");
+        }
+        if (correctionRequestRepository.existsByRecordIdAndStatus(record.getId(), "PENDING")) {
+            throw new BadRequestException("A Principal approval request is already pending for this attendance record.");
+        }
+
+        AttendanceCorrectionRequestEntity entity = new AttendanceCorrectionRequestEntity();
+        entity.setRecord(record);
+        entity.setSession(record.getSession());
+        entity.setStudent(record.getStudent());
+        entity.setRequestedBy(currentUser);
+        entity.setCurrentStatus(record.getStatus());
+        entity.setRequestedStatus(requestedStatus);
+        entity.setReason(request.getChangeReason().trim());
+        entity.setStatus("PENDING");
+
+        return toCorrectionRequestMap(correctionRequestRepository.save(entity));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getCorrectionRequests(String status, User currentUser) {
+        boolean isAdmin = currentUser != null && "ROLE_ADMIN".equals(currentUser.getRole());
+        List<AttendanceCorrectionRequestEntity> list;
+        if (isAdmin) {
+            list = (status != null && !status.isBlank())
+                    ? correctionRequestRepository.findByStatusOrderByCreatedAtDesc(status.trim().toUpperCase())
+                    : correctionRequestRepository.findAllByOrderByCreatedAtDesc();
+        } else {
+            list = correctionRequestRepository.findByRequestedByIdOrderByCreatedAtDesc(currentUser.getId());
+            if (status != null && !status.isBlank()) {
+                String st = status.trim().toUpperCase();
+                list = list.stream().filter(c -> st.equals(c.getStatus())).collect(Collectors.toList());
+            }
+        }
+        return list.stream().map(this::toCorrectionRequestMap).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public Map<String, Object> reviewCorrectionRequest(Long requestId, boolean approved, String remarks, User admin) {
+        AttendanceCorrectionRequestEntity req = correctionRequestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Correction request not found with id: " + requestId));
+        if (!"PENDING".equals(req.getStatus())) {
+            throw new BadRequestException("Correction request has already been reviewed.");
+        }
+
+        req.setStatus(approved ? "APPROVED" : "REJECTED");
+        req.setReviewedBy(admin);
+        req.setReviewRemarks(remarks != null && !remarks.isBlank() ? remarks.trim() : (approved ? "Approved by Principal" : "Rejected by Principal"));
+        req.setReviewedAt(LocalDateTime.now());
+
+        if (approved) {
+            AttendanceRecord rec = req.getRecord();
+            String oldStatus = rec.getStatus();
+            if (!oldStatus.equalsIgnoreCase(req.getRequestedStatus())) {
+                rec.setStatus(req.getRequestedStatus());
+                rec.setRecordedBy(admin);
+                recordRepository.save(rec);
+
+                auditLogRepository.save(new AttendanceAuditLog(
+                        rec,
+                        oldStatus,
+                        req.getRequestedStatus(),
+                        admin,
+                        "Principal approved past correction (" + req.getRequestedBy().getName() + "): " + req.getReason(),
+                        "CORR-REQ-" + req.getId()
+                ));
+            }
+        }
+
+        return toCorrectionRequestMap(correctionRequestRepository.save(req));
+    }
+
+    private Map<String, Object> toCorrectionRequestMap(AttendanceCorrectionRequestEntity e) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", e.getId());
+        m.put("recordId", e.getRecord().getId());
+        m.put("sessionId", e.getSession().getId());
+        m.put("attendanceDate", e.getSession().getAttendanceDate());
+        m.put("period", e.getSession().getPeriod());
+        m.put("classId", e.getSession().getSchoolClass().getId());
+        m.put("className", e.getSession().getSchoolClass().getClassName());
+        m.put("section", e.getSession().getSchoolClass().getSection());
+        m.put("studentId", e.getStudent().getId());
+        m.put("studentName", e.getStudent().getFullName());
+        m.put("scholarNumber", e.getStudent().getAdmissionNumber());
+        m.put("currentStatus", e.getCurrentStatus());
+        m.put("requestedStatus", e.getRequestedStatus());
+        m.put("reason", e.getReason());
+        m.put("status", e.getStatus());
+        m.put("requestedByName", e.getRequestedBy().getName());
+        m.put("reviewedByName", e.getReviewedBy() != null ? e.getReviewedBy().getName() : null);
+        m.put("reviewRemarks", e.getReviewRemarks());
+        m.put("reviewedAt", e.getReviewedAt());
+        m.put("createdAt", e.getCreatedAt());
+        return m;
+    }
+
     @Transactional(readOnly = true)
     public List<AttendanceAuditLogDto> getSessionAuditLogs(Long sessionId, User currentUser) {
         AttendanceSession session = sessionRepository.findById(sessionId)
@@ -255,27 +383,97 @@ public class AttendanceService {
                 .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + studentId));
         verifyClassAccess(currentUser, student.getSchoolClass().getId());
 
-        List<AttendanceRecord> records = recordRepository.findHistoryByStudentId(studentId);
+        List<AttendanceRecord> records = recordRepository.findHistoryByStudentId(studentId).stream()
+                .filter(r -> holidayService.isWorkingDay(r.getSession().getAttendanceDate()))
+                .collect(Collectors.toList());
 
         long present = records.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
         long absent = records.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
         long leave = records.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
+        long late = records.stream().filter(r -> "LATE".equalsIgnoreCase(r.getStatus())).count();
         long total = records.size();
 
-        double percentage = total > 0 ? (double) present / total * 100.0 : 0.0;
+        // Count unique working dates recorded for student's class in current academic session
+        LocalDate today = LocalDate.now();
+        int startYr = today.getMonthValue() >= 4 ? today.getYear() : today.getYear() - 1;
+        LocalDate sessionStart = LocalDate.of(startYr, 4, 1);
+        long workingDaysInSessions = sessionRepository
+                .findBySchoolClassIdAndAttendanceDateBetween(student.getSchoolClass().getId(), sessionStart, today)
+                .stream()
+                .map(AttendanceSession::getAttendanceDate)
+                .filter(holidayService::isWorkingDay)
+                .distinct()
+                .count();
+        long totalWorkingDays = Math.max(workingDaysInSessions, records.stream()
+                .map(r -> r.getSession().getAttendanceDate())
+                .distinct()
+                .count());
+
+        double divisor = total > 0 ? total : totalWorkingDays;
+        double percentage = divisor > 0 ? (double) present / divisor * 100.0 : 0.0;
+
+        // Build Monthly Summaries map (YYYY-MM)
+        Map<String, List<AttendanceRecord>> byMonth = records.stream()
+                .collect(Collectors.groupingBy(r -> r.getSession().getAttendanceDate().toString().substring(0, 7)));
+        List<Map<String, Object>> monthlySummaries = byMonth.entrySet().stream()
+                .sorted(Map.Entry.<String, List<AttendanceRecord>>comparingByKey().reversed())
+                .map(entry -> {
+                    List<AttendanceRecord> list = entry.getValue();
+                    long p = list.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
+                    long a = list.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
+                    long l = list.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
+                    long lt = list.stream().filter(r -> "LATE".equalsIgnoreCase(r.getStatus())).count();
+                    double mpct = !list.isEmpty() ? Math.round(((double) p / list.size()) * 1000.0) / 10.0 : 0.0;
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("monthKey", entry.getKey());
+                    m.put("total", list.size());
+                    m.put("present", p);
+                    m.put("absent", a);
+                    m.put("leave", l);
+                    m.put("late", lt);
+                    m.put("percentage", mpct);
+                    return m;
+                }).collect(Collectors.toList());
+
+        // Yearly summary map
+        Map<Integer, List<AttendanceRecord>> byYear = records.stream()
+                .collect(Collectors.groupingBy(r -> r.getSession().getAttendanceDate().getYear()));
+        List<Map<String, Object>> yearlySummaries = byYear.entrySet().stream()
+                .sorted(Map.Entry.<Integer, List<AttendanceRecord>>comparingByKey().reversed())
+                .map(entry -> {
+                    List<AttendanceRecord> list = entry.getValue();
+                    long p = list.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
+                    long a = list.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
+                    long l = list.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
+                    double ypct = !list.isEmpty() ? Math.round(((double) p / list.size()) * 1000.0) / 10.0 : 0.0;
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("year", entry.getKey());
+                    m.put("total", list.size());
+                    m.put("present", p);
+                    m.put("absent", a);
+                    m.put("leave", l);
+                    m.put("percentage", ypct);
+                    return m;
+                }).collect(Collectors.toList());
 
         StudentHistoryDto dto = new StudentHistoryDto();
         dto.setStudentId(student.getId());
+        dto.setStudentCode(student.getStudentCode());
         dto.setAdmissionNumber(student.getAdmissionNumber());
         dto.setFullName(student.getFullName());
         dto.setClassName(student.getSchoolClass().getClassName());
         dto.setSection(student.getSchoolClass().getSection());
+        dto.setRollNumber(student.getRollNumber());
         dto.setQrCodeUuid(student.getQrCodeUuid());
+        dto.setTotalWorkingDays(totalWorkingDays);
         dto.setTotalSessions(total);
         dto.setPresentCount(present);
         dto.setAbsentCount(absent);
         dto.setLeaveCount(leave);
+        dto.setLateCount(late);
         dto.setOverallPercentage(Math.round(percentage * 10.0) / 10.0);
+        dto.setMonthlySummaries(monthlySummaries);
+        dto.setYearlySummaries(yearlySummaries);
         dto.setHistoryRecords(records.stream().map(this::toRecordDto).collect(Collectors.toList()));
 
         return dto;
@@ -327,6 +525,9 @@ public class AttendanceService {
         dto.setRemarks(r.getRemarks());
         dto.setSyncStatus(r.getSyncStatus());
         dto.setUpdatedAt(r.getUpdatedAt());
+        if (r.getSession() != null) {
+            dto.setAttendanceDate(r.getSession().getAttendanceDate());
+        }
         return dto;
     }
 

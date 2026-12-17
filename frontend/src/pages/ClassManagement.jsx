@@ -10,25 +10,46 @@ import {
   Users,
   AlertCircle,
   Eye,
-  EyeOff
+  EyeOff,
+  Trash2,
+  KeyRound,
+  RefreshCw,
+  User
 } from 'lucide-react';
 import { classService } from '../services/classService';
 import { authService } from '../services/authService';
+import { adminService } from '../services/adminService';
 import { useAuth } from '../hooks/useAuth';
+import { useLanguage } from '../hooks/useLanguage';
+import { useToast } from '../hooks/useToast';
+import Pagination from '../components/common/Pagination';
+import ConfirmDialog from '../components/common/ConfirmDialog';
+import PasswordStrengthMeter from '../components/common/PasswordStrengthMeter';
 import {
+  SCHOOL_CLASS_NAMES,
+  SCHOOL_SECTIONS,
   validateClassFields,
   validatePersonName,
   validateEmailWithDomain,
   validateIndianMobile,
+  validatePasswordPolicy,
+  formatIndianPhone,
+  sanitize10DigitPhoneInput,
   USERNAME_REGEX
 } from '../utils/validators';
 
 export default function ClassManagement() {
   const { isAdmin } = useAuth();
+  const { t } = useLanguage();
+  const toast = useToast();
   const [classes, setClasses] = useState([]);
   const [teachers, setTeachers] = useState([]);
   const [allTeacherUsers, setAllTeacherUsers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [gradeFilter, setGradeFilter] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
+  const [confirmState, setConfirmState] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
@@ -45,16 +66,27 @@ export default function ClassManagement() {
   const [allowedDomains, setAllowedDomains] = useState(['ruraledu.in', 'gmail.com', 'edu.in', 'gov.in']);
 
   // Form Fields
-  const [className, setClassName] = useState('');
+  const [className, setClassName] = useState('Class 1');
   const [section, setSection] = useState('A');
   const [academicYear, setAcademicYear] = useState('2026-2027');
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
 
   // Teacher Form Fields
+  const [teacherSearch, setTeacherSearch] = useState('');
+  const [editingTeacher, setEditingTeacher] = useState(null);
+  const [viewTeacherModal, setViewTeacherModal] = useState(null);
+  const [resetPwdTeacher, setResetPwdTeacher] = useState(null);
+  const [newResetPassword, setNewResetPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [teacherCode, setTeacherCode] = useState('');
   const [teacherName, setTeacherName] = useState('');
   const [teacherUsername, setTeacherUsername] = useState('');
   const [teacherEmail, setTeacherEmail] = useState('');
   const [teacherPhone, setTeacherPhone] = useState('');
+  const [teacherGender, setTeacherGender] = useState('Female');
+  const [teacherQualification, setTeacherQualification] = useState('');
+  const [teacherAddress, setTeacherAddress] = useState('');
+  const [teacherJoiningDate, setTeacherJoiningDate] = useState(new Date().toISOString().split('T')[0]);
   const [teacherPassword, setTeacherPassword] = useState('');
   const [showTeacherPassword, setShowTeacherPassword] = useState(false);
 
@@ -88,7 +120,7 @@ export default function ClassManagement() {
 
   const openCreateModal = () => {
     setSelectedClass(null);
-    setClassName('');
+    setClassName('Class 1');
     setSection('A');
     setAcademicYear('2026-2027');
     setIsModalOpen(true);
@@ -127,11 +159,49 @@ export default function ClassManagement() {
     setIsAssignClassToTeacherOpen(true);
   };
 
-  const openTeacherModal = () => {
+  const generateStrongInitialPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    let suffix = '';
+    for (let i = 0; i < 4; i += 1) {
+      suffix += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return `School@${suffix}9`;
+  };
+
+  const openTeacherModal = async () => {
+    setEditingTeacher(null);
+    setTeacherCode('TCH-...');
     setTeacherName('');
     setTeacherUsername('');
     setTeacherEmail('');
     setTeacherPhone('');
+    setTeacherGender('Female');
+    setTeacherQualification('');
+    setTeacherAddress('');
+    setTeacherJoiningDate(new Date().toISOString().split('T')[0]);
+    setTeacherPassword(generateStrongInitialPassword());
+    setShowTeacherPassword(true);
+    setModalError('');
+    setIsTeacherModalOpen(true);
+    try {
+      const nextCode = await authService.getNextTeacherId('ROLE_TEACHER');
+      setTeacherCode(nextCode || '');
+    } catch {
+      setTeacherCode('');
+    }
+  };
+
+  const openEditTeacherModal = (teacher) => {
+    setEditingTeacher(teacher);
+    setTeacherCode(teacher.teacherCode || '');
+    setTeacherName(teacher.name || '');
+    setTeacherUsername(teacher.username || '');
+    setTeacherEmail(teacher.email || '');
+    setTeacherPhone(sanitize10DigitPhoneInput(teacher.phoneNumber || ''));
+    setTeacherGender(teacher.gender || 'Female');
+    setTeacherQualification(teacher.qualification || '');
+    setTeacherAddress(teacher.address || '');
+    setTeacherJoiningDate(teacher.joiningDate || '');
     setTeacherPassword('');
     setShowTeacherPassword(false);
     setModalError('');
@@ -163,12 +233,14 @@ export default function ClassManagement() {
           academicYear: academicYear.trim(),
         });
         setSuccessMessage('Class created successfully.');
+        toast.success('Class created successfully.');
       }
       setIsModalOpen(false);
       await loadData();
       setTimeout(() => setSuccessMessage(''), 3000);
     } catch (err) {
       setModalError(err.message || 'Failed to save class');
+      toast.error(err.message || 'Failed to save class');
     }
   };
 
@@ -180,7 +252,7 @@ export default function ClassManagement() {
     if (nameErr) return setModalError(nameErr);
 
     const trimmedUser = teacherUsername.trim();
-    if (!trimmedUser || trimmedUser.length < 3 || !USERNAME_REGEX.test(trimmedUser)) {
+    if (!editingTeacher && (!trimmedUser || trimmedUser.length < 3 || !USERNAME_REGEX.test(trimmedUser))) {
       return setModalError('Username must be 3+ characters (letters, numbers, dots, underscores, or hyphens).');
     }
 
@@ -190,25 +262,82 @@ export default function ClassManagement() {
     const phoneErr = validateIndianMobile(teacherPhone, 'Mobile number', true);
     if (phoneErr) return setModalError(phoneErr);
 
-    if (!teacherPassword || teacherPassword.length < 6) {
-      return setModalError('Password must be at least 6 characters.');
+    if (!editingTeacher) {
+      const pwdErr = validatePasswordPolicy(teacherPassword, 'Initial password');
+      if (pwdErr) return setModalError(pwdErr);
     }
 
     try {
-      await authService.createTeacher({
-        name: teacherName.trim(),
-        username: trimmedUser,
-        email: teacherEmail.trim().toLowerCase(),
-        phoneNumber: teacherPhone.trim(),
-        password: teacherPassword,
-      });
+      if (editingTeacher) {
+        await adminService.updateUserProfile(editingTeacher.id, {
+          name: teacherName.trim(),
+          email: teacherEmail.trim().toLowerCase(),
+          phoneNumber: teacherPhone.trim(),
+          gender: teacherGender,
+          qualification: teacherQualification.trim() || null,
+          address: teacherAddress.trim() || null,
+          joiningDate: teacherJoiningDate || null,
+        });
+        setSuccessMessage('Teacher profile updated successfully.');
+        toast.success('Teacher profile updated successfully.');
+      } else {
+        await authService.createTeacher({
+          teacherCode: teacherCode && teacherCode !== 'TCH-...' ? teacherCode.trim() : undefined,
+          name: teacherName.trim(),
+          username: trimmedUser,
+          email: teacherEmail.trim().toLowerCase(),
+          phoneNumber: teacherPhone.trim(),
+          gender: teacherGender,
+          qualification: teacherQualification.trim() || undefined,
+          address: teacherAddress.trim() || undefined,
+          joiningDate: teacherJoiningDate || undefined,
+          password: teacherPassword,
+        });
+        setSuccessMessage('Teacher account created successfully.');
+        toast.success('Teacher account created successfully.');
+      }
       setIsTeacherModalOpen(false);
-      setSuccessMessage('Teacher account created successfully.');
+      setEditingTeacher(null);
       await loadData();
       setTimeout(() => setSuccessMessage(''), 3000);
     } catch (err) {
-      setModalError(err.message || 'Failed to create teacher');
+      setModalError(err.message || 'Failed to save teacher');
     }
+  };
+
+  const handleResetTeacherPassword = async (e) => {
+    e.preventDefault();
+    setModalError('');
+    const pwdErr = validatePasswordPolicy(newResetPassword, 'New password');
+    if (pwdErr) return setModalError(pwdErr);
+    try {
+      await adminService.resetPassword(resetPwdTeacher.id, newResetPassword, true);
+      toast.success(`Password reset for ${resetPwdTeacher.name}`);
+      setResetPwdTeacher(null);
+      setNewResetPassword('');
+    } catch (err) {
+      setModalError(err.message || 'Failed to reset password');
+    }
+  };
+
+  const handleDeleteTeacher = (teacher) => {
+    setConfirmState({
+      variant: 'danger',
+      title: 'Delete Teacher Account?',
+      message: `Permanently delete ${teacher.name} (${teacher.teacherCode || teacher.username})? Teacher must not have historical attendance sessions.`,
+      confirmLabel: 'Delete Permanently',
+      onConfirm: async () => {
+        try {
+          await adminService.deleteUser(teacher.id);
+          toast.success(`Deleted teacher ${teacher.name}`);
+          await loadData();
+        } catch (err) {
+          toast.error(err.message || 'Cannot delete teacher with linked attendance records; keep deactivated.');
+        } finally {
+          setConfirmState(null);
+        }
+      },
+    });
   };
 
   const handleAssignTeacher = async (e) => {
@@ -256,51 +385,82 @@ export default function ClassManagement() {
     }
   };
 
-  const handleRemoveTeacherAssignment = async (classId, teacherId, teacherName) => {
-    try {
-      await classService.removeTeacherAssignment(classId, teacherId);
-      setSuccessMessage(`Removed ${teacherName} from class assignment.`);
-      if (selectedClass && Number(selectedClass.id) === Number(classId)) {
-        setSelectedClass((prev) => ({
-          ...prev,
-          assignedTeachers: (prev?.assignedTeachers || []).filter((t) => Number(t.id) !== Number(teacherId)),
-        }));
-      }
-      await loadData();
-      setTimeout(() => setSuccessMessage(''), 3000);
-    } catch (err) {
-      setErrorMessage(err.message || 'Failed to remove teacher assignment');
-    }
+  const handleRemoveTeacherAssignment = (classId, teacherId, teacherName) => {
+    setConfirmState({
+      variant: 'danger',
+      title: 'Unassign Teacher?',
+      message: `Remove ${teacherName} from this class assignment?`,
+      confirmLabel: 'Remove Assignment',
+      onConfirm: async () => {
+        try {
+          await classService.removeTeacherAssignment(classId, teacherId);
+          setSuccessMessage(`Removed ${teacherName} from class assignment.`);
+          toast.success(`Removed ${teacherName} from class assignment.`);
+          if (selectedClass && Number(selectedClass.id) === Number(classId)) {
+            setSelectedClass((prev) => ({
+              ...prev,
+              assignedTeachers: (prev?.assignedTeachers || []).filter((t) => Number(t.id) !== Number(teacherId)),
+            }));
+          }
+          await loadData();
+          setTimeout(() => setSuccessMessage(''), 3000);
+        } catch (err) {
+          setErrorMessage(err.message || 'Failed to remove teacher assignment');
+          toast.error(err.message || 'Failed to remove teacher assignment');
+        } finally {
+          setConfirmState(null);
+        }
+      },
+    });
   };
 
-  const handleToggleTeacherActive = async (teacher) => {
-    try {
-      await authService.toggleUserActive(teacher.id);
-      setSuccessMessage(
-        `${teacher.name} account ${teacher.active ? 'deactivated' : 'activated'}.`
-      );
-      await loadData();
-      setTimeout(() => setSuccessMessage(''), 3000);
-    } catch (err) {
-      setErrorMessage(err.message || 'Failed to update teacher status');
-    }
+  const handleToggleTeacherActive = (teacher) => {
+    setConfirmState({
+      variant: teacher.active ? 'danger' : 'success',
+      title: teacher.active ? 'Deactivate Teacher Account?' : 'Activate Teacher Account?',
+      message: `Are you sure you want to ${teacher.active ? 'deactivate' : 'activate'} ${teacher.name} (${teacher.username})?`,
+      confirmLabel: teacher.active ? 'Deactivate' : 'Activate',
+      onConfirm: async () => {
+        try {
+          await authService.toggleUserActive(teacher.id);
+          const msg = `${teacher.name} account ${teacher.active ? 'deactivated' : 'activated'}.`;
+          setSuccessMessage(msg);
+          toast.success(msg);
+          await loadData();
+          setTimeout(() => setSuccessMessage(''), 3000);
+        } catch (err) {
+          setErrorMessage(err.message || 'Failed to update teacher status');
+          toast.error(err.message || 'Failed to update teacher status');
+        } finally {
+          setConfirmState(null);
+        }
+      },
+    });
   };
 
-  const filteredClasses = classes.filter(
-    (c) =>
-      c.className?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.section?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.academicYear?.includes(searchQuery)
-  );
+  const filteredClasses = classes.filter((c) => {
+    const matchesGrade = !gradeFilter || c.className === gradeFilter;
+    const q = searchQuery.toLowerCase();
+    const matchesSearch =
+      !q ||
+      c.className?.toLowerCase().includes(q) ||
+      c.section?.toLowerCase().includes(q) ||
+      c.academicYear?.includes(searchQuery);
+    return matchesGrade && matchesSearch;
+  });
+
+  const totalClassPages = Math.max(1, Math.ceil(filteredClasses.length / pageSize));
+  const safeClassPage = Math.min(currentPage, totalClassPages);
+  const paginatedClasses = filteredClasses.slice((safeClassPage - 1) * pageSize, safeClassPage * pageSize);
 
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">Class Management</h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Configure school grades, sections, academic years, and assign teachers
+          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">{t('classesTitle')}</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            {t('classesSubtitle')}
           </p>
         </div>
 
@@ -311,14 +471,14 @@ export default function ClassManagement() {
               className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold shadow-sm transition"
             >
               <Users className="w-4 h-4" />
-              <span>Add Teacher</span>
+              <span>{t('addTeacher')}</span>
             </button>
             <button
               onClick={openCreateModal}
               className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition"
             >
               <Plus className="w-4 h-4" />
-              <span>Add New Class</span>
+              <span>{t('addNewClass')}</span>
             </button>
           </div>
         )}
@@ -339,16 +499,35 @@ export default function ClassManagement() {
         </div>
       )}
 
-      {/* Search Input */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
+      {/* Grade Filter & Search Input */}
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <select
+          value={gradeFilter}
+          onChange={(e) => {
+            setGradeFilter(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="sm:w-48 px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+        >
+          <option value="">All Classes (1st – 12th)</option>
+          {SCHOOL_CLASS_NAMES.map((cname) => (
+            <option key={cname} value={cname}>
+              {cname} (Sections A–D)
+            </option>
+          ))}
+        </select>
+
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search classes by name, section, or academic year..."
-            className="w-full pl-9 pr-4 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            placeholder="Search classes by name, section (A-D), or academic year..."
+            className="w-full pl-9 pr-4 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
       </div>
@@ -375,8 +554,8 @@ export default function ClassManagement() {
                     Loading classes...
                   </td>
                 </tr>
-              ) : filteredClasses.length > 0 ? (
-                filteredClasses.map((c) => (
+              ) : paginatedClasses.length > 0 ? (
+                paginatedClasses.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50 transition">
                     <td className="px-5 py-3.5 font-bold text-slate-900">{c.className}</td>
                     <td className="px-5 py-3.5 font-semibold text-blue-600">Section {c.section}</td>
@@ -453,115 +632,203 @@ export default function ClassManagement() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          totalItems={filteredClasses.length}
+          currentPage={safeClassPage}
+          pageSize={pageSize}
+          pageSizeOptions={[12, 24, 48]}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(sz) => {
+            setPageSize(sz);
+            setCurrentPage(1);
+          }}
+        />
       </div>
 
       {/* Registered Teachers & Assignments Section (Principal/Admin) */}
       {isAdmin && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Registered Teachers &amp; Class Assignments</h3>
-              <p className="text-[11px] text-slate-500">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Registered Teachers &amp; Class Assignments</h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Teachers can access and mark attendance only for the classes assigned to them below
               </p>
             </div>
-            <span className="text-xs font-semibold text-slate-600">
-              Total Teachers: {allTeacherUsers.length}
-            </span>
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  value={teacherSearch}
+                  onChange={(e) => setTeacherSearch(e.target.value)}
+                  placeholder="Search ID, name, mobile..."
+                  className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:outline-none w-52"
+                />
+              </div>
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Total Teachers: {allTeacherUsers.length}
+              </span>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/70 text-slate-600 uppercase text-[11px] font-semibold border-b border-slate-200">
+              <thead className="bg-slate-50/70 dark:bg-slate-800/40 text-slate-600 dark:text-slate-300 uppercase text-[11px] font-semibold border-b border-slate-200 dark:border-slate-800">
                 <tr>
-                  <th className="px-5 py-3">Teacher Name</th>
-                  <th className="px-5 py-3">Username</th>
-                  <th className="px-5 py-3">Email &amp; Mobile</th>
+                  <th className="px-5 py-3">Teacher ID &amp; Name</th>
+                  <th className="px-5 py-3">Username &amp; Qualification</th>
+                  <th className="px-5 py-3">Email &amp; Mobile (+91)</th>
                   <th className="px-5 py-3">Assigned Classes</th>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {allTeacherUsers.length > 0 ? (
-                  allTeacherUsers.map((teacher) => {
-                    const assignedToThisTeacher = classes.filter((c) =>
-                      (c.assignedTeachers || []).some((at) => Number(at.id) === Number(teacher.id))
-                    );
-                    return (
-                      <tr key={teacher.id} className="hover:bg-slate-50 transition">
-                        <td className="px-5 py-3.5 font-bold text-slate-900">{teacher.name}</td>
-                        <td className="px-5 py-3.5 font-mono text-slate-700">{teacher.username}</td>
-                        <td className="px-5 py-3.5 text-slate-600">
-                          <div>{teacher.email}</div>
-                          <div className="text-[11px] text-slate-400">{teacher.phoneNumber || '-'}</div>
-                        </td>
-                        <td className="px-5 py-3.5">
-                          {assignedToThisTeacher.length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5">
-                              {assignedToThisTeacher.map((c) => (
-                                <span
-                                  key={c.id}
-                                  className="inline-flex items-center gap-1 bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-[11px] font-semibold"
-                                >
-                                  <span>{c.className} - {c.section}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveTeacherAssignment(c.id, teacher.id, teacher.name)}
-                                    className="text-blue-400 hover:text-red-600"
-                                    title={`Remove from ${c.className} - ${c.section}`}
-                                  >
-                                    <X className="w-3 h-3" />
-                                  </button>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
+                {(() => {
+                  const tq = teacherSearch.trim().toLowerCase();
+                  const filteredTeachers = allTeacherUsers.filter((tu) =>
+                    !tq ||
+                    tu.name?.toLowerCase().includes(tq) ||
+                    tu.teacherCode?.toLowerCase().includes(tq) ||
+                    tu.username?.toLowerCase().includes(tq) ||
+                    tu.email?.toLowerCase().includes(tq) ||
+                    tu.phoneNumber?.includes(tq)
+                  );
+                  return filteredTeachers.length > 0 ? (
+                    filteredTeachers.map((teacher) => {
+                      const assignedToThisTeacher = classes.filter((c) =>
+                        (c.assignedTeachers || []).some((at) => Number(at.id) === Number(teacher.id))
+                      );
+                      return (
+                        <tr key={teacher.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-2">
+                              {teacher.teacherCode && (
+                                <span className="font-mono text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded">
+                                  {teacher.teacherCode}
                                 </span>
-                              ))}
+                              )}
+                              <span className="font-bold text-slate-900 dark:text-slate-100">{teacher.name}</span>
                             </div>
-                          ) : (
-                            <span className="text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[11px] font-medium">
-                              No classes assigned
+                            <div className="text-[11px] text-slate-400 mt-0.5">
+                              {teacher.gender || 'Staff'} {teacher.joiningDate ? `• Joined ${teacher.joiningDate}` : ''}
+                            </div>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <div className="font-mono text-slate-700 dark:text-slate-200">{teacher.username}</div>
+                            <div className="text-[11px] text-slate-400">{teacher.qualification || '—'}</div>
+                          </td>
+                          <td className="px-5 py-3.5 text-slate-600 dark:text-slate-300">
+                            <div>{teacher.email}</div>
+                            <div className="text-[11px] font-mono text-slate-500">{formatIndianPhone(teacher.phoneNumber)}</div>
+                          </td>
+                          <td className="px-5 py-3.5">
+                            {assignedToThisTeacher.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5">
+                                {assignedToThisTeacher.map((c) => (
+                                  <span
+                                    key={c.id}
+                                    className="inline-flex items-center gap-1 bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded text-[11px] font-semibold"
+                                  >
+                                    <span>{c.className} - {c.section}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveTeacherAssignment(c.id, teacher.id, teacher.name)}
+                                      className="text-blue-400 hover:text-red-600"
+                                      title={`Remove from ${c.className} - ${c.section}`}
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[11px] font-medium">
+                                No classes assigned
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                teacher.active
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {teacher.active ? 'Active' : 'Inactive'}
                             </span>
-                          )}
-                        </td>
-                        <td className="px-5 py-3.5">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                              teacher.active
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-100 text-slate-500'
-                            }`}
-                          >
-                            {teacher.active ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openAssignClassToTeacherModal(teacher)}
-                              disabled={!teacher.active || classes.length === 0}
-                              className="px-2.5 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded font-semibold text-[11px] transition disabled:opacity-40"
-                            >
-                              Assign Class
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleTeacherActive(teacher)}
-                              className="px-2.5 py-1 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded font-semibold text-[11px] transition"
-                            >
-                              {teacher.active ? 'Deactivate' : 'Activate'}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-6 text-center text-slate-400">
-                      No teachers registered yet. Click "Add Teacher" above to create one.
-                    </td>
-                  </tr>
-                )}
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => setViewTeacherModal({ teacher, assignedClasses: assignedToThisTeacher })}
+                                className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded"
+                                title="View Teacher Profile"
+                              >
+                                <User className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditTeacherModal(teacher)}
+                                className="p-1.5 text-slate-600 hover:bg-slate-100 rounded"
+                                title="Edit Teacher Profile"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResetPwdTeacher(teacher);
+                                  setNewResetPassword(generateStrongInitialPassword());
+                                  setShowResetPassword(true);
+                                  setModalError('');
+                                }}
+                                className="p-1.5 text-amber-600 hover:bg-amber-50 rounded"
+                                title="Reset Teacher Password"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openAssignClassToTeacherModal(teacher)}
+                                disabled={!teacher.active || classes.length === 0}
+                                className="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded font-semibold text-[11px] transition disabled:opacity-40"
+                              >
+                                Assign Class
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleTeacherActive(teacher)}
+                                className="px-2 py-1 bg-slate-100 text-slate-700 hover:bg-slate-200 rounded font-semibold text-[11px] transition"
+                              >
+                                {teacher.active ? 'Deactivate' : 'Activate'}
+                              </button>
+                              {!teacher.active && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTeacher(teacher)}
+                                  className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                                  title="Delete Inactive Teacher"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-6 text-center text-slate-400">
+                        No teachers match your search.
+                      </td>
+                    </tr>
+                  );
+                })()}
               </tbody>
             </table>
           </div>
@@ -585,27 +852,35 @@ export default function ClassManagement() {
 
             <form onSubmit={handleSaveClass} className="space-y-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Class Name</label>
-                <input
-                  type="text"
+                <label className="block font-semibold text-slate-700 mb-1">Class Name (1st to 12th)</label>
+                <select
                   value={className}
                   onChange={(e) => setClassName(e.target.value)}
-                  placeholder="e.g. Class 5, Class 6, Class 8"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none font-semibold"
                   required
-                />
+                >
+                  {SCHOOL_CLASS_NAMES.map((cname) => (
+                    <option key={cname} value={cname}>
+                      {cname}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Section</label>
-                <input
-                  type="text"
+                <label className="block font-semibold text-slate-700 mb-1">Section (A, B, C, or D)</label>
+                <select
                   value={section}
                   onChange={(e) => setSection(e.target.value)}
-                  placeholder="e.g. A, B, C"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none font-semibold"
                   required
-                />
+                >
+                  {SCHOOL_SECTIONS.map((sec) => (
+                    <option key={sec} value={sec}>
+                      Section {sec}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
@@ -775,13 +1050,15 @@ export default function ClassManagement() {
           </div>
         </div>
       )}
-      {/* Create Teacher Account Modal */}
+      {/* Create / Edit Teacher Profile Modal */}
       {isTeacherModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border border-slate-200">
-            <h3 className="text-base font-bold text-slate-900 mb-1">Register Teacher Account</h3>
-            <p className="text-[11px] text-slate-500 mb-4">
-              Allowed mail domains: {allowedDomains.join(', ')}
+          <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-lg w-full p-6 border border-slate-200 dark:border-slate-700 max-h-[90vh] overflow-y-auto">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1">
+              {editingTeacher ? 'Edit Teacher Profile' : 'Register Teacher Account'}
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-4">
+              Allowed mail domains: {allowedDomains.join(', ')} • Indian Mobile (+91, 10 digits starting 6–9)
             </p>
 
             {modalError && (
@@ -792,84 +1069,174 @@ export default function ClassManagement() {
             )}
 
             <form onSubmit={handleCreateTeacher} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Full Name (Letters Only)</label>
-                <input
-                  type="text"
-                  value={teacherName}
-                  onChange={(e) => setTeacherName(e.target.value)}
-                  placeholder="e.g. Kavita Verma"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                  required
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Teacher ID (Auto-generated)
+                  </label>
+                  <input
+                    type="text"
+                    value={teacherCode}
+                    readOnly
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Full Name (Letters Only)
+                  </label>
+                  <input
+                    type="text"
+                    value={teacherName}
+                    onChange={(e) => setTeacherName(e.target.value)}
+                    placeholder="e.g. Kavita Verma"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    required
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Username</label>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Username</label>
                   <input
                     type="text"
                     value={teacherUsername}
                     onChange={(e) => setTeacherUsername(e.target.value)}
-                    placeholder="e.g. teacher3"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    disabled={Boolean(editingTeacher)}
+                    placeholder="e.g. kavita.verma"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:bg-slate-100 dark:disabled:bg-slate-800/60 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    required={!editingTeacher}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Mobile Number (+91 Compulsory)
+                  </label>
+                  <div className="flex">
+                    <span className="inline-flex items-center px-2.5 rounded-l-lg border border-r-0 border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
+                      +91
+                    </span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={teacherPhone}
+                      onChange={(e) => setTeacherPhone(sanitize10DigitPhoneInput(e.target.value))}
+                      placeholder="9826012345"
+                      className="w-full px-3 py-2 rounded-r-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      required
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    School / Permitted Email
+                  </label>
+                  <input
+                    type="email"
+                    value={teacherEmail}
+                    onChange={(e) => setTeacherEmail(e.target.value)}
+                    placeholder="e.g. kavita@ruraledu.in"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Mobile Number (10 Digits)</label>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Gender</label>
+                  <select
+                    value={teacherGender}
+                    onChange={(e) => setTeacherGender(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  >
+                    <option value="Female">Female</option>
+                    <option value="Male">Male</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Qualification</label>
                   <input
-                    type="tel"
-                    inputMode="numeric"
-                    maxLength={14}
-                    value={teacherPhone}
-                    onChange={(e) => setTeacherPhone(e.target.value.replace(/[^0-9+\-\s]/g, ''))}
-                    placeholder="e.g. 9826012345"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    required
+                    type="text"
+                    value={teacherQualification}
+                    onChange={(e) => setTeacherQualification(e.target.value)}
+                    placeholder="e.g. M.Sc., B.Ed."
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Joining Date</label>
+                  <input
+                    type="date"
+                    value={teacherJoiningDate}
+                    onChange={(e) => setTeacherJoiningDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">School / Permitted Email</label>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Address / Village</label>
                 <input
-                  type="email"
-                  value={teacherEmail}
-                  onChange={(e) => setTeacherEmail(e.target.value)}
-                  placeholder="e.g. kavita@ruraledu.in"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                  required
+                  type="text"
+                  value={teacherAddress}
+                  onChange={(e) => setTeacherAddress(e.target.value)}
+                  placeholder="Village, Block, District"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
                 />
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Password (Min 6 chars)</label>
-                <div className="relative">
-                  <input
-                    type={showTeacherPassword ? 'text' : 'password'}
-                    value={teacherPassword}
-                    onChange={(e) => setTeacherPassword(e.target.value)}
-                    placeholder="Enter secure password"
-                    className="w-full pl-3 pr-9 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowTeacherPassword(!showTeacherPassword)}
-                    className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600"
-                    aria-label="Toggle Teacher Password"
-                  >
-                    {showTeacherPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+              {!editingTeacher && (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                      Initial Password (Min 8 chars, 1 Upper, 1 Special, No Spaces)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTeacherPassword(generateStrongInitialPassword());
+                        setShowTeacherPassword(true);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Generate</span>
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showTeacherPassword ? 'text' : 'password'}
+                      value={teacherPassword}
+                      onChange={(e) => setTeacherPassword(e.target.value)}
+                      placeholder="e.g. Teacher@25"
+                      className="w-full pl-3 pr-9 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowTeacherPassword(!showTeacherPassword)}
+                      className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600"
+                      aria-label="Toggle Teacher Password"
+                    >
+                      {showTeacherPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <PasswordStrengthMeter password={teacherPassword} />
                 </div>
-              </div>
+              )}
 
               <div className="pt-3 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsTeacherModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold"
+                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 font-semibold"
                 >
                   Cancel
                 </button>
@@ -877,13 +1244,147 @@ export default function ClassManagement() {
                   type="submit"
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
                 >
-                  Create Teacher
+                  {editingTeacher ? 'Save Changes' : 'Create Teacher'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* View Teacher Profile Modal */}
+      {viewTeacherModal && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{viewTeacherModal.teacher.name}</h3>
+                <p className="text-xs text-blue-600 font-mono font-semibold">
+                  {viewTeacherModal.teacher.teacherCode || viewTeacherModal.teacher.username}
+                </p>
+              </div>
+              <button
+                onClick={() => setViewTeacherModal(null)}
+                className="p-1 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <div className="text-slate-400 text-[11px]">Username</div>
+                <div className="font-mono font-semibold">{viewTeacherModal.teacher.username}</div>
+              </div>
+              <div>
+                <div className="text-slate-400 text-[11px]">Mobile</div>
+                <div className="font-mono font-semibold">{formatIndianPhone(viewTeacherModal.teacher.phoneNumber)}</div>
+              </div>
+              <div className="col-span-2">
+                <div className="text-slate-400 text-[11px]">Email</div>
+                <div className="font-medium">{viewTeacherModal.teacher.email}</div>
+              </div>
+              <div>
+                <div className="text-slate-400 text-[11px]">Gender</div>
+                <div className="font-medium">{viewTeacherModal.teacher.gender || '—'}</div>
+              </div>
+              <div>
+                <div className="text-slate-400 text-[11px]">Qualification</div>
+                <div className="font-medium">{viewTeacherModal.teacher.qualification || '—'}</div>
+              </div>
+              <div>
+                <div className="text-slate-400 text-[11px]">Joining Date</div>
+                <div className="font-medium">{viewTeacherModal.teacher.joiningDate || '—'}</div>
+              </div>
+              <div>
+                <div className="text-slate-400 text-[11px]">Account Status</div>
+                <div className="font-semibold">{viewTeacherModal.teacher.active ? 'Active' : 'Inactive'}</div>
+              </div>
+              <div className="col-span-2">
+                <div className="text-slate-400 text-[11px]">Address</div>
+                <div className="font-medium">{viewTeacherModal.teacher.address || '—'}</div>
+              </div>
+              <div className="col-span-2">
+                <div className="text-slate-400 text-[11px] mb-1">Assigned Class Sections</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {viewTeacherModal.assignedClasses.length > 0 ? (
+                    viewTeacherModal.assignedClasses.map((c) => (
+                      <span key={c.id} className="bg-blue-50 text-blue-800 px-2 py-0.5 rounded font-semibold">
+                        {c.className} - {c.section}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="text-slate-400">None assigned</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reset Teacher Password Modal */}
+      {resetPwdTeacher && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xl max-w-md w-full p-6 border border-slate-200 dark:border-slate-700">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1">
+              Reset Password for {resetPwdTeacher.name}
+            </h3>
+            <p className="text-[11px] text-slate-500 mb-3">
+              User will be prompted to change password after login.
+            </p>
+            {modalError && (
+              <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg">
+                {modalError}
+              </div>
+            )}
+            <form onSubmit={handleResetTeacherPassword} className="space-y-3 text-xs">
+              <div className="relative">
+                <input
+                  type={showResetPassword ? 'text' : 'password'}
+                  value={newResetPassword}
+                  onChange={(e) => setNewResetPassword(e.target.value)}
+                  className="w-full pl-3 pr-9 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowResetPassword(!showResetPassword)}
+                  className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400"
+                >
+                  {showResetPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <PasswordStrengthMeter password={newResetPassword} />
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setResetPwdTeacher(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold"
+                >
+                  Reset Password
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        variant={confirmState?.variant || 'danger'}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel || t('confirm')}
+        cancelLabel={t('cancel')}
+        onConfirm={() => confirmState?.onConfirm?.()}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

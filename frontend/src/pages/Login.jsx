@@ -15,21 +15,29 @@ import {
   Database,
   FileSpreadsheet,
   Mail,
-  WifiOff
+  WifiOff,
+  Sun,
+  Moon,
+  Languages
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { useTheme } from '../hooks/useTheme';
+import { useLanguage } from '../hooks/useLanguage';
 import { authService } from '../services/authService';
 import { getCachedOfflineUsersSummary } from '../offline/offlineAuth';
 import {
   validateIndianMobile,
   validateDigitsOnly,
-  validateEmailWithDomain
+  validateEmailWithDomain,
+  sanitize10DigitPhoneInput
 } from '../utils/validators';
 
 export default function Login() {
   const [searchParams] = useSearchParams();
   const sessionExpired = searchParams.get('expired') === 'true';
+  const { isDark, toggleTheme } = useTheme();
+  const { language, toggleLanguage, t } = useLanguage();
 
   const [authTab, setAuthTab] = useState('PASSWORD'); // 'PASSWORD' | 'EMAIL_OTP' | 'MOBILE_OTP'
   const [username, setUsername] = useState('');
@@ -370,7 +378,7 @@ export default function Login() {
       </div>
 
       {/* Right Full-Screen Login Workspace */}
-      <div className="lg:col-span-7 xl:col-span-6 flex flex-col justify-between min-h-screen bg-white">
+      <div className="lg:col-span-7 xl:col-span-6 flex flex-col justify-between min-h-screen bg-white dark:bg-slate-900 transition-colors">
         {/* Compact School Header on Mobile/Tablet */}
         <div className="lg:hidden bg-blue-700 px-6 py-6 text-center text-white">
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-white/15 border border-white/20 mb-2">
@@ -382,14 +390,34 @@ export default function Login() {
           </p>
         </div>
 
+        <div className="flex justify-end items-center gap-2 px-6 pt-4">
+          <button
+            type="button"
+            onClick={toggleLanguage}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+          >
+            <Languages className="w-3.5 h-3.5 text-blue-600" />
+            <span>{language === 'en' ? 'EN / हिन्दी' : 'हिन्दी / EN'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition"
+            aria-label="Toggle Theme"
+          >
+            {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
+            <span>{isDark ? t('lightMode') : t('darkMode')}</span>
+          </button>
+        </div>
+
         <div className="flex-1 flex items-center justify-center px-6 py-8 sm:px-10 lg:px-14">
           <div className="w-full max-w-md">
             <div className="mb-6">
-              <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
-                Sign in to your account
+              <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+                {t('loginWelcome')}
               </h2>
-              <p className="text-sm text-slate-500 mt-1">
-                Access classes, mark attendance, and manage synchronization.
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                {t('loginSubtitle')}
               </p>
             </div>
 
@@ -649,14 +677,14 @@ export default function Login() {
                     <input
                       type="tel"
                       inputMode="numeric"
-                      maxLength={14}
+                      maxLength={10}
                       value={mobileNumber}
                       onChange={(e) => {
-                        setMobileNumber(e.target.value.replace(/[^0-9+\-\s]/g, ''));
+                        setMobileNumber(sanitize10DigitPhoneInput(e.target.value));
                         setOtpSentInfo(null);
                         setOtpCode('');
                       }}
-                      placeholder="10-digit mobile (e.g. 9826022334)"
+                      placeholder="10-digit mobile starting 7/8/9"
                       className="w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       required
                     />

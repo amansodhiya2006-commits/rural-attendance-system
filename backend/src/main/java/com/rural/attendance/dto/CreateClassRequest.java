@@ -9,13 +9,13 @@ public class CreateClassRequest {
     @NotNull(message = "School ID is required")
     private Long schoolId;
 
-    @NotBlank(message = "Class name is required (e.g., Class 5)")
+    @NotBlank(message = "Class name is required (Class 1 to Class 12)")
     @Size(min = 2, max = 50, message = "Class name must be between 2 and 50 characters")
-    @Pattern(regexp = "^[A-Za-z0-9 -]+$", message = "Class name must contain only letters, numbers, spaces, or hyphens")
+    @Pattern(regexp = "^Class\\s+([1-9]|1[0-2])$", message = "Class must be between Class 1 and Class 12")
     private String className;
 
-    @NotBlank(message = "Section is required (e.g., A)")
-    @Pattern(regexp = "^[A-Za-z0-9]{1,5}$", message = "Section must be 1 to 5 alphanumeric characters")
+    @NotBlank(message = "Section is required (A, B, C, or D)")
+    @Pattern(regexp = "^[A-Da-d]$", message = "Section must be A, B, C, or D")
     private String section;
 
     @NotBlank(message = "Academic year is required (e.g., 2026-2027)")

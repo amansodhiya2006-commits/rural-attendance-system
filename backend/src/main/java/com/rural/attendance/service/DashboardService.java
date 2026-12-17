@@ -23,19 +23,22 @@ public class DashboardService {
     private final AttendanceSessionRepository sessionRepository;
     private final AttendanceRecordRepository recordRepository;
     private final AttendanceService attendanceService;
+    private final HolidayService holidayService;
 
     public DashboardService(StudentRepository studentRepository,
                             ClassRepository classRepository,
                             UserRepository userRepository,
                             AttendanceSessionRepository sessionRepository,
                             AttendanceRecordRepository recordRepository,
-                            AttendanceService attendanceService) {
+                            AttendanceService attendanceService,
+                            HolidayService holidayService) {
         this.studentRepository = studentRepository;
         this.classRepository = classRepository;
         this.userRepository = userRepository;
         this.sessionRepository = sessionRepository;
         this.recordRepository = recordRepository;
         this.attendanceService = attendanceService;
+        this.holidayService = holidayService;
     }
 
     @Transactional(readOnly = true)
@@ -45,22 +48,27 @@ public class DashboardService {
 
         long totalStudents;
         long totalClasses;
+        long totalSections;
         long totalTeachers;
         long todaySessions;
         long presentCount;
         long absentCount;
         long leaveCount;
+        long lateCount;
         List<SessionDto> recentDtos;
 
         if (isAdmin) {
             totalStudents = studentRepository.count();
-            totalClasses = classRepository.findByActive(true).size();
+            List<ClassEntity> activeClasses = classRepository.findByActive(true);
+            totalSections = activeClasses.size();
+            totalClasses = activeClasses.stream().map(ClassEntity::getClassName).distinct().count();
             totalTeachers = userRepository.findByRoleAndActive("ROLE_TEACHER", true).size();
             todaySessions = sessionRepository.countByAttendanceDate(today);
 
             presentCount = recordRepository.countTodayByStatus(today, "PRESENT");
             absentCount = recordRepository.countTodayByStatus(today, "ABSENT");
             leaveCount = recordRepository.countTodayByStatus(today, "LEAVE");
+            lateCount = recordRepository.countTodayByStatus(today, "LATE");
 
             recentDtos = sessionRepository.findAllRecentSessions().stream()
                     .limit(5)
@@ -72,7 +80,8 @@ public class DashboardService {
                     .map(ClassEntity::getId)
                     .collect(Collectors.toSet());
 
-            totalClasses = assignedClasses.size();
+            totalSections = assignedClasses.size();
+            totalClasses = assignedClasses.stream().map(ClassEntity::getClassName).distinct().count();
             totalStudents = assignedClasses.stream()
                     .mapToLong(c -> studentRepository.countBySchoolClassIdAndActive(c.getId(), true))
                     .sum();
@@ -91,6 +100,9 @@ public class DashboardService {
             leaveCount = assignedIds.stream()
                     .mapToLong(cid -> recordRepository.countTodayByClassAndStatus(cid, today, "LEAVE"))
                     .sum();
+            lateCount = assignedIds.stream()
+                    .mapToLong(cid -> recordRepository.countTodayByClassAndStatus(cid, today, "LATE"))
+                    .sum();
 
             recentDtos = sessionRepository.findAllRecentSessions().stream()
                     .filter(s -> assignedIds.contains(s.getSchoolClass().getId()))
@@ -99,19 +111,24 @@ public class DashboardService {
                     .collect(Collectors.toList());
         }
 
-        long totalMarked = presentCount + absentCount + leaveCount;
+        long totalMarked = presentCount + absentCount + leaveCount + lateCount;
         double percentage = totalMarked > 0 ? ((double) presentCount / totalMarked * 100.0) : 0.0;
+        String nonWorkingReason = holidayService.getNonWorkingReason(today);
 
         DashboardStatsDto stats = new DashboardStatsDto();
         stats.setTodayDate(today);
         stats.setTotalStudents(totalStudents);
         stats.setTotalClasses(totalClasses);
+        stats.setTotalSections(totalSections);
         stats.setTotalTeachers(totalTeachers);
         stats.setTodaySessionsCount(todaySessions);
         stats.setTodayPresentCount(presentCount);
         stats.setTodayAbsentCount(absentCount);
         stats.setTodayLeaveCount(leaveCount);
+        stats.setTodayLateCount(lateCount);
         stats.setTodayAttendancePercentage(Math.round(percentage * 10.0) / 10.0);
+        stats.setHolidayToday(nonWorkingReason != null);
+        stats.setTodayHolidayReason(nonWorkingReason);
         stats.setRecentSessions(recentDtos);
 
         return stats;

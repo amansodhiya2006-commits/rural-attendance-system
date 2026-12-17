@@ -44,3 +44,10 @@ export function exportMonthlyReportToExcel(report) {
     : `${report.year}_${report.month}`;
   XLSX.writeFile(workbook, `Attendance_${report.className}_${report.section}_${fileSuffix}.xlsx`);
 }
+
+export function exportGenericRowsToExcel(sheetName, rows, filename) {
+  const worksheet = XLSX.utils.json_to_sheet(rows && rows.length > 0 ? rows : [{ Info: 'No data' }]);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName || 'Report');
+  XLSX.writeFile(workbook, filename || 'Attendance_Report.xlsx');
+}

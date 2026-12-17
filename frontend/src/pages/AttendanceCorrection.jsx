@@ -4,12 +4,16 @@ import {
   Check,
   AlertCircle,
   History,
-  X
+  X,
+  Clock,
+  CheckCircle2,
+  XCircle
 } from 'lucide-react';
 import { classService } from '../services/classService';
 import { reportService } from '../services/reportService';
 import { attendanceService } from '../services/attendanceService';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 import StatusBadge from '../components/common/StatusBadge';
 
 const PERIOD_LABELS = {
@@ -23,13 +27,18 @@ const PERIOD_LABELS = {
 const STANDARD_PERIODS = ['DAILY', 'MORNING', 'AFTERNOON', 'PERIOD_1', 'PERIOD_2'];
 
 export default function AttendanceCorrection() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const toast = useToast();
   const [classes, setClasses] = useState([]);
   const [selectedClassId, setSelectedClassId] = useState('');
   const [selectedDate, setSelectedDate] = useState(
-    () => new Date().toISOString().split('T')[0]
+    () => new Date().toLocaleDateString('en-CA')
   );
   const [selectedPeriod, setSelectedPeriod] = useState('');
+  const todayStr = new Date().toLocaleDateString('en-CA');
+  const isPastDateForTeacher = !isAdmin && selectedDate < todayStr;
+  const [correctionRequests, setCorrectionRequests] = useState([]);
+  const [reviewingReqId, setReviewingReqId] = useState(null);
 
   const [dailyReport, setDailyReport] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -62,7 +71,36 @@ export default function AttendanceCorrection() {
       }
     }
     initClasses();
+    loadCorrectionRequests();
   }, []);
+
+  const loadCorrectionRequests = async () => {
+    if (!navigator.onLine) return;
+    try {
+      const list = await attendanceService.getCorrectionRequests();
+      setCorrectionRequests(list || []);
+    } catch {
+      // ignore if offline
+    }
+  };
+
+  const handleReviewRequest = async (reqId, approved) => {
+    setReviewingReqId(reqId);
+    setErrorMessage('');
+    try {
+      await attendanceService.reviewCorrectionRequest(
+        reqId,
+        approved,
+        approved ? 'Approved by Principal' : 'Rejected by Principal'
+      );
+      toast.success(approved ? 'Past-date correction approved and applied.' : 'Correction request rejected.');
+      await Promise.all([loadCorrectionRequests(), fetchRecords()]);
+    } catch (err) {
+      setErrorMessage(err.message || 'Failed to review correction request');
+    } finally {
+      setReviewingReqId(null);
+    }
+  };
 
   const fetchRecords = async (periodOverride = selectedPeriod) => {
     if (!selectedClassId) return;
@@ -124,23 +162,41 @@ export default function AttendanceCorrection() {
     setIsSubmitting(true);
     setErrorMessage('');
     try {
-      const res = await attendanceService.correctAttendance(
-        selectedRecord.recordId,
-        newStatus,
-        changeReason.trim(),
-        `CORR-${Date.now()}`,
-        user,
-        selectedRecord
-      );
+      if (isPastDateForTeacher) {
+        if (!selectedRecord.recordId) {
+          setModalError('Record must be synced to server before requesting a past-date correction.');
+          setIsSubmitting(false);
+          return;
+        }
+        await attendanceService.submitCorrectionRequest(
+          selectedRecord.recordId,
+          newStatus,
+          changeReason.trim()
+        );
+        toast.success(`Past-date correction request sent to Principal for ${selectedRecord.fullName}.`);
+        setSuccessMessage(`Past-date correction request submitted to Principal for approval.`);
+        setIsModalOpen(false);
+        await loadCorrectionRequests();
+        setTimeout(() => setSuccessMessage(''), 4000);
+      } else {
+        const res = await attendanceService.correctAttendance(
+          selectedRecord.recordId,
+          newStatus,
+          changeReason.trim(),
+          `CORR-${Date.now()}`,
+          user,
+          selectedRecord
+        );
 
-      setSuccessMessage(
-        res?.isOffline
-          ? `Correction for ${selectedRecord.fullName} saved locally (offline). Queued for sync.`
-          : `Attendance for ${selectedRecord.fullName} corrected from ${selectedRecord.status} to ${newStatus}. Audit trail updated.`
-      );
-      setIsModalOpen(false);
-      await fetchRecords();
-      setTimeout(() => setSuccessMessage(''), 4000);
+        setSuccessMessage(
+          res?.isOffline
+            ? `Correction for ${selectedRecord.fullName} saved locally (offline). Queued for sync.`
+            : `Attendance for ${selectedRecord.fullName} corrected from ${selectedRecord.status} to ${newStatus}. Audit trail updated.`
+        );
+        setIsModalOpen(false);
+        await fetchRecords();
+        setTimeout(() => setSuccessMessage(''), 4000);
+      }
     } catch (err) {
       setModalError(err.message || 'Failed to apply attendance correction');
     } finally {
@@ -358,6 +414,83 @@ export default function AttendanceCorrection() {
         </div>
       </div>
 
+      {/* Past-Date Correction Approval Queue */}
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-amber-600" />
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {isAdmin ? 'Teacher Past-Date Correction Requests (Principal Approval)' : 'My Past-Date Correction Requests'}
+            </h3>
+          </div>
+          <span className="text-xs font-semibold text-slate-500">
+            {correctionRequests.filter((c) => c.status === 'PENDING').length} Pending
+          </span>
+        </div>
+
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {correctionRequests.length === 0 ? (
+            <div className="px-5 py-6 text-center text-xs text-slate-400">
+              No past-date correction requests recorded yet.
+            </div>
+          ) : (
+            correctionRequests.map((req) => (
+              <div key={req.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-900 dark:text-slate-100">{req.studentName}</span>
+                    <span className="font-mono text-[11px] text-slate-500">({req.admissionNumber})</span>
+                    <span className="text-blue-700 font-semibold">{req.className} - {req.section}</span>
+                    <span className="font-mono text-[11px] bg-slate-100 px-2 py-0.5 rounded">{req.sessionDate}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        req.status === 'APPROVED'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : req.status === 'REJECTED'
+                          ? 'bg-red-100 text-red-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {req.status}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
+                    Change: <span className="font-semibold text-red-600">{req.requestedFromStatus}</span> →{' '}
+                    <span className="font-semibold text-emerald-600">{req.requestedToStatus}</span> • Reason: &ldquo;{req.changeReason}&rdquo;
+                  </p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    Requested by {req.requestedByName}{req.reviewedByName ? ` • Reviewed by ${req.reviewedByName}` : ''}
+                  </p>
+                </div>
+
+                {isAdmin && req.status === 'PENDING' && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={reviewingReqId === req.id}
+                      onClick={() => handleReviewRequest(req.id, true)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Approve</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={reviewingReqId === req.id}
+                      onClick={() => handleReviewRequest(req.id, false)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>Reject</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
       {/* Attendance Correction Modal */}
       {isModalOpen && selectedRecord && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -378,6 +511,12 @@ export default function AttendanceCorrection() {
               )}
             </p>
 
+            {isPastDateForTeacher && (
+              <div className="mb-3 p-2.5 bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-lg">
+                Teachers can directly edit today&apos;s attendance only. Submitting this past-date change sends an approval request to the Principal.
+              </div>
+            )}
+
             {modalError && (
               <div className="mb-3 p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs rounded-lg flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -395,7 +534,7 @@ export default function AttendanceCorrection() {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">New Corrected Status</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-4 gap-2">
                   <button
                     type="button"
                     onClick={() => setNewStatus('PRESENT')}
@@ -429,6 +568,17 @@ export default function AttendanceCorrection() {
                   >
                     Leave
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewStatus('LATE')}
+                    className={`py-2 rounded-lg font-bold border transition ${
+                      newStatus === 'LATE'
+                        ? 'bg-purple-600 text-white border-purple-600 shadow'
+                        : 'bg-purple-50 text-purple-800 border-purple-200'
+                    }`}
+                  >
+                    Late
+                  </button>
                 </div>
               </div>
 
@@ -459,7 +609,11 @@ export default function AttendanceCorrection() {
                   disabled={isSubmitting}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm transition disabled:opacity-50"
                 >
-                  {isSubmitting ? 'Saving...' : 'Confirm & Record Audit'}
+                  {isSubmitting
+                    ? 'Saving...'
+                    : isPastDateForTeacher
+                    ? 'Request Principal Approval'
+                    : 'Confirm & Record Audit'}
                 </button>
               </div>
             </form>

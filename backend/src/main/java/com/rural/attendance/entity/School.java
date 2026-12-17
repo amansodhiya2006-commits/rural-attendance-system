@@ -26,8 +26,14 @@ public class School {
     @Column(length = 100)
     private String state;
 
-    @Column(name = "contact_number", length = 20)
+    @Column(name = "contact_number", length = 10)
     private String contactNumber;
+
+    @Column(name = "weekly_off_days", nullable = false, length = 60)
+    private String weeklyOffDays = "SUNDAY";
+
+    @Column(name = "active_academic_year", nullable = false, length = 20)
+    private String activeAcademicYear = "2026-2027";
 
     @Column(nullable = false)
     private Boolean active = true;
@@ -57,6 +63,12 @@ public class School {
 
     public String getContactNumber() { return contactNumber; }
     public void setContactNumber(String contactNumber) { this.contactNumber = contactNumber; }
+
+    public String getWeeklyOffDays() { return weeklyOffDays; }
+    public void setWeeklyOffDays(String weeklyOffDays) { this.weeklyOffDays = weeklyOffDays; }
+
+    public String getActiveAcademicYear() { return activeAcademicYear; }
+    public void setActiveAcademicYear(String activeAcademicYear) { this.activeAcademicYear = activeAcademicYear; }
 
     public Boolean getActive() { return active; }
     public void setActive(Boolean active) { this.active = active; }

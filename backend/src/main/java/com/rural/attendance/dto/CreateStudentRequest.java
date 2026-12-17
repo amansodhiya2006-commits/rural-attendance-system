@@ -31,12 +31,26 @@ public class CreateStudentRequest {
     @Pattern(regexp = "^$|^[A-Za-z .'-]{2,120}$", message = "Guardian name must contain only letters and spaces")
     private String guardianName;
 
-    @Pattern(regexp = "^$|^(\\+91[\\-\\s]?)?[6-9]\\d{9}$", message = "Guardian phone must be a valid 10-digit mobile number")
+    @Pattern(regexp = "^$|^[6-9]\\d{9}$", message = "Guardian phone must be exactly 10 digits starting with 6, 7, 8, or 9")
     private String guardianPhone;
+
+    @Pattern(regexp = "^$|^[6-9]\\d{9}$", message = "Emergency contact must be exactly 10 digits starting with 6, 7, 8, or 9")
+    private String emergencyContact;
 
     @jakarta.validation.constraints.Email(message = "Guardian email must be a valid email address")
     @Size(max = 150, message = "Guardian email must be under 150 characters")
     private String guardianEmail;
+
+    private String studentCode;
+    private String fatherName;
+    private String motherName;
+    private String photoData;
+    private LocalDate admissionDate;
+    private String academicYear;
+    private String previousSchool;
+    private String villageName;
+    private String completeAddress;
+    private String studentStatus;
 
     public CreateStudentRequest() {}
 
@@ -64,6 +78,39 @@ public class CreateStudentRequest {
     public String getGuardianPhone() { return guardianPhone; }
     public void setGuardianPhone(String guardianPhone) { this.guardianPhone = guardianPhone; }
 
+    public String getEmergencyContact() { return emergencyContact; }
+    public void setEmergencyContact(String emergencyContact) { this.emergencyContact = emergencyContact; }
+
     public String getGuardianEmail() { return guardianEmail; }
     public void setGuardianEmail(String guardianEmail) { this.guardianEmail = guardianEmail; }
+
+    public String getStudentCode() { return studentCode; }
+    public void setStudentCode(String studentCode) { this.studentCode = studentCode; }
+
+    public String getFatherName() { return fatherName; }
+    public void setFatherName(String fatherName) { this.fatherName = fatherName; }
+
+    public String getMotherName() { return motherName; }
+    public void setMotherName(String motherName) { this.motherName = motherName; }
+
+    public String getPhotoData() { return photoData; }
+    public void setPhotoData(String photoData) { this.photoData = photoData; }
+
+    public LocalDate getAdmissionDate() { return admissionDate; }
+    public void setAdmissionDate(LocalDate admissionDate) { this.admissionDate = admissionDate; }
+
+    public String getAcademicYear() { return academicYear; }
+    public void setAcademicYear(String academicYear) { this.academicYear = academicYear; }
+
+    public String getPreviousSchool() { return previousSchool; }
+    public void setPreviousSchool(String previousSchool) { this.previousSchool = previousSchool; }
+
+    public String getVillageName() { return villageName; }
+    public void setVillageName(String villageName) { this.villageName = villageName; }
+
+    public String getCompleteAddress() { return completeAddress; }
+    public void setCompleteAddress(String completeAddress) { this.completeAddress = completeAddress; }
+
+    public String getStudentStatus() { return studentStatus; }
+    public void setStudentStatus(String studentStatus) { this.studentStatus = studentStatus; }
 }

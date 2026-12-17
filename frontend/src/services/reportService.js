@@ -122,6 +122,45 @@ export const reportService = {
     return res.data;
   },
 
+  async getRangeReport(classId, startDate, endDate, threshold = 50.0, minPct = null, maxPct = null) {
+    const params = new URLSearchParams({
+      classId,
+      startDate,
+      endDate,
+      threshold,
+    });
+    if (minPct !== null && minPct !== '' && minPct !== undefined) params.append('minPct', minPct);
+    if (maxPct !== null && maxPct !== '' && maxPct !== undefined) params.append('maxPct', maxPct);
+    const res = await api.get(`/reports/range?${params.toString()}`);
+    return res.data;
+  },
+
+  async getClassWiseReport(startDate = null, endDate = null, academicYear = null) {
+    const params = new URLSearchParams();
+    if (startDate) params.append('startDate', startDate);
+    if (endDate) params.append('endDate', endDate);
+    if (academicYear) params.append('academicYear', academicYear);
+    const res = await api.get(`/reports/class-wise?${params.toString()}`);
+    return res.data;
+  },
+
+  async getTeacherActivityReport(startDate = null, endDate = null) {
+    const params = new URLSearchParams();
+    if (startDate) params.append('startDate', startDate);
+    if (endDate) params.append('endDate', endDate);
+    const res = await api.get(`/reports/teacher-activity?${params.toString()}`);
+    return res.data;
+  },
+
+  async getLowAttendanceReport(classId = null, startDate = null, endDate = null, threshold = 50.0) {
+    const params = new URLSearchParams({ threshold });
+    if (classId) params.append('classId', classId);
+    if (startDate) params.append('startDate', startDate);
+    if (endDate) params.append('endDate', endDate);
+    const res = await api.get(`/reports/low-attendance?${params.toString()}`);
+    return res.data;
+  },
+
   async getDashboardStats() {
     const res = await api.get('/dashboard/stats');
     return res.data;

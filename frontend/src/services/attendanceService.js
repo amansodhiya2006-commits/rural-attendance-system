@@ -156,5 +156,28 @@ export const attendanceService = {
       }
     }
     return null;
+  },
+
+  async getCorrectionRequests(status = null) {
+    const params = status ? { status } : {};
+    const res = await api.get('/attendance/correction-requests', { params });
+    return res.data;
+  },
+
+  async submitCorrectionRequest(recordId, newStatus, changeReason) {
+    const res = await api.post('/attendance/correction-requests', {
+      recordId,
+      newStatus,
+      changeReason,
+    });
+    return res.data;
+  },
+
+  async reviewCorrectionRequest(id, approved, reviewRemarks = '') {
+    const res = await api.post(`/attendance/correction-requests/${id}/review`, {
+      approved,
+      reviewRemarks,
+    });
+    return res.data;
   }
 };

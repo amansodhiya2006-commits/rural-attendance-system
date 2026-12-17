@@ -130,6 +130,25 @@ export const authService = {
     return res.data;
   },
 
+  async updateMyProfile(updates) {
+    const res = await api.put('/auth/me', updates);
+    if (res.data) {
+      const curr = this.getCurrentUser() || {};
+      localStorage.setItem(USER_KEY, JSON.stringify({ ...curr, ...res.data }));
+    }
+    return res.data;
+  },
+
+  async changePassword(currentPassword, newPassword) {
+    const res = await api.post('/auth/change-password', { currentPassword, newPassword });
+    return res.data;
+  },
+
+  async getNextTeacherId(role = 'ROLE_TEACHER') {
+    const res = await api.get('/auth/next-teacher-id', { params: { role } });
+    return res.data;
+  },
+
   async getTeachers() {
     const res = await api.get('/auth/teachers');
     return res.data;

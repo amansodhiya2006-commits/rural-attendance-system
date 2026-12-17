@@ -100,30 +100,26 @@ public class DataInitializer implements CommandLineRunner {
         teacher2.setActive(true);
         teacher2 = userRepository.save(teacher2);
 
-        // 3. Create Classes
-        ClassEntity class5A = new ClassEntity();
-        class5A.setSchool(school);
-        class5A.setClassName("Class 5");
-        class5A.setSection("A");
-        class5A.setAcademicYear("2026-2027");
-        class5A.setActive(true);
-        class5A = classRepository.save(class5A);
-
-        ClassEntity class6A = new ClassEntity();
-        class6A.setSchool(school);
-        class6A.setClassName("Class 6");
-        class6A.setSection("A");
-        class6A.setAcademicYear("2026-2027");
-        class6A.setActive(true);
-        class6A = classRepository.save(class6A);
-
-        ClassEntity class7A = new ClassEntity();
-        class7A.setSchool(school);
-        class7A.setClassName("Class 7");
-        class7A.setSection("A");
-        class7A.setAcademicYear("2026-2027");
-        class7A.setActive(true);
-        class7A = classRepository.save(class7A);
+        // 3. Create Classes 1 to 12, each with Sections A, B, C, D
+        ClassEntity class5A = null;
+        ClassEntity class6A = null;
+        ClassEntity class7A = null;
+        String[] sections = {"A", "B", "C", "D"};
+        for (int grade = 1; grade <= 12; grade++) {
+            String cname = "Class " + grade;
+            for (String sec : sections) {
+                ClassEntity cls = new ClassEntity();
+                cls.setSchool(school);
+                cls.setClassName(cname);
+                cls.setSection(sec);
+                cls.setAcademicYear("2026-2027");
+                cls.setActive(true);
+                ClassEntity savedCls = classRepository.save(cls);
+                if (grade == 5 && "A".equals(sec)) class5A = savedCls;
+                if (grade == 6 && "A".equals(sec)) class6A = savedCls;
+                if (grade == 7 && "A".equals(sec)) class7A = savedCls;
+            }
+        }
 
         // 4. Assign Teachers to Classes
         assignmentRepository.save(new TeacherClassAssignment(teacher1, class5A, "2026-2027"));
@@ -132,14 +128,14 @@ public class DataInitializer implements CommandLineRunner {
 
         // 5. Seed Students for Class 5A
         String[][] students5A = {
-            {"SCH-001", "Aarav Sharma", "Male", "01", "STU-QR-501-AARAV", "Mukesh Sharma", "+91 98111 00001"},
-            {"SCH-002", "Diya Patel", "Female", "02", "STU-QR-502-DIYA", "Ramesh Patel", "+91 98111 00002"},
-            {"SCH-003", "Ananya Verma", "Female", "03", "STU-QR-503-ANANYA", "Suresh Verma", "+91 98111 00003"},
-            {"SCH-004", "Kabir Yadav", "Male", "04", "STU-QR-504-KABIR", "Dinesh Yadav", "+91 98111 00004"},
-            {"SCH-005", "Ishaan Mehra", "Male", "05", "STU-QR-505-ISHAAN", "Vikram Mehra", "+91 98111 00005"},
-            {"SCH-006", "Pooja Kushwaha", "Female", "06", "STU-QR-506-POOJA", "Harish Kushwaha", "+91 98111 00006"},
-            {"SCH-007", "Rohan Lodhi", "Male", "07", "STU-QR-507-ROHAN", "Ramdayal Lodhi", "+91 98111 00007"},
-            {"SCH-008", "Meera Sen", "Female", "08", "STU-QR-508-MEERA", "Kamal Sen", "+91 98111 00008"}
+            {"SCH-001", "Aarav Sharma", "Male", "01", "STU-QR-501-AARAV", "Mukesh Sharma", "9811100001"},
+            {"SCH-002", "Diya Patel", "Female", "02", "STU-QR-502-DIYA", "Ramesh Patel", "9811100002"},
+            {"SCH-003", "Ananya Verma", "Female", "03", "STU-QR-503-ANANYA", "Suresh Verma", "9811100003"},
+            {"SCH-004", "Kabir Yadav", "Male", "04", "STU-QR-504-KABIR", "Dinesh Yadav", "9811100004"},
+            {"SCH-005", "Ishaan Mehra", "Male", "05", "STU-QR-505-ISHAAN", "Vikram Mehra", "9811100005"},
+            {"SCH-006", "Pooja Kushwaha", "Female", "06", "STU-QR-506-POOJA", "Harish Kushwaha", "9811100006"},
+            {"SCH-007", "Rohan Lodhi", "Male", "07", "STU-QR-507-ROHAN", "Ramdayal Lodhi", "9811100007"},
+            {"SCH-008", "Meera Sen", "Female", "08", "STU-QR-508-MEERA", "Kamal Sen", "9811100008"}
         };
 
         for (String[] data : students5A) {
@@ -159,10 +155,10 @@ public class DataInitializer implements CommandLineRunner {
 
         // Seed Students for Class 6A
         String[][] students6A = {
-            {"SCH-009", "Tanmay Joshi", "Male", "01", "STU-QR-601-TANMAY", "Pawan Joshi", "+91 98111 00009"},
-            {"SCH-010", "Priya Malviya", "Female", "02", "STU-QR-602-PRIYA", "Ashok Malviya", "+91 98111 00010"},
-            {"SCH-011", "Rahul Chouhan", "Male", "03", "STU-QR-603-RAHUL", "Mohan Chouhan", "+91 98111 00011"},
-            {"SCH-012", "Sneha Ahirwar", "Female", "04", "STU-QR-604-SNEHA", "Babulal Ahirwar", "+91 98111 00012"}
+            {"SCH-009", "Tanmay Joshi", "Male", "01", "STU-QR-601-TANMAY", "Pawan Joshi", "9811100009"},
+            {"SCH-010", "Priya Malviya", "Female", "02", "STU-QR-602-PRIYA", "Ashok Malviya", "9811100010"},
+            {"SCH-011", "Rahul Chouhan", "Male", "03", "STU-QR-603-RAHUL", "Mohan Chouhan", "9811100011"},
+            {"SCH-012", "Sneha Ahirwar", "Female", "04", "STU-QR-604-SNEHA", "Babulal Ahirwar", "9811100012"}
         };
 
         for (String[] data : students6A) {

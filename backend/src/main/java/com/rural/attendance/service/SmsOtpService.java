@@ -152,11 +152,8 @@ public class SmsOtpService {
             );
         }
         String digits = rawPhone != null ? rawPhone.replaceAll("\\D", "") : "";
-        if (digits.length() > 10 && digits.startsWith("91")) {
-            digits = digits.substring(digits.length() - 10);
-        }
-        if (digits.length() != 10) {
-            return new SmsDeliveryResult(false, "Invalid 10-digit guardian mobile number.");
+        if (!digits.matches("^[7-9]\\d{9}$")) {
+            return new SmsDeliveryResult(false, "Guardian mobile number must be exactly 10 digits starting with 7, 8, or 9.");
         }
         try {
             String trimmedSid = accountSid.trim();

@@ -670,4 +670,151 @@ class AttendanceSyncAndReportTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()", greaterThanOrEqualTo(1)));
     }
+
+    @Test
+    void erpPermissions_holidays_pastDateCorrectionRequest_duplicateRoll_andAllReports_shouldWork() throws Exception {
+        String adminToken = loginAs("admin", "admin123");
+        String teacher1Token = loginAs("teacher1", "teacher123");
+
+        // 1. Duplicate roll number in same class & section must be rejected (409)
+        String dupRollPayload = """
+                {
+                  "admissionNumber": "SCH-970",
+                  "fullName": "Duplicate Roll Student",
+                  "gender": "Male",
+                  "rollNumber": "01",
+                  "classId": 1,
+                  "guardianName": "Ramesh Kumar",
+                  "guardianPhone": "6123456789"
+                }
+                """;
+        mockMvc.perform(post("/students")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dupRollPayload))
+                .andExpect(status().isConflict());
+
+        // Teacher cannot add student in unassigned Class 2 (Class 6A) -> 403 Forbidden
+        String unassignedStudentPayload = """
+                {
+                  "admissionNumber": "SCH-971",
+                  "fullName": "Unassigned Class Student",
+                  "gender": "Male",
+                  "rollNumber": "77",
+                  "classId": 2,
+                  "guardianName": "Mahesh Kumar",
+                  "guardianPhone": "7654321098"
+                }
+                """;
+        mockMvc.perform(post("/students")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(unassignedStudentPayload))
+                .andExpect(status().isForbidden());
+
+        // 2. Teacher CANNOT manage Holidays or Academic Years or Admin tools -> 403 Forbidden
+        mockMvc.perform(post("/holidays")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Teacher Holiday\",\"startDate\":\"2026-12-25\",\"holidayType\":\"PUBLIC_HOLIDAY\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/admin/backup")
+                        .header("Authorization", "Bearer " + teacher1Token))
+                .andExpect(status().isForbidden());
+
+        // 3. Principal marks a past/upcoming holiday and verifies working-day check + attendance blocking if today discarded
+        mockMvc.perform(post("/holidays")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Winter Break\",\"startDate\":\"2026-12-25\",\"endDate\":\"2026-12-28\",\"holidayType\":\"SCHOOL_VACATION\",\"academicYear\":\"2026-2027\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("Winter Break"));
+
+        mockMvc.perform(get("/holidays/check?date=2026-12-25")
+                        .header("Authorization", "Bearer " + teacher1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isNonWorkingDay").value(true));
+
+        // 4. Past-date attendance: Teacher direct edit rejected (403); Past-date Correction Request -> Principal approves -> applied
+        String pastDate = LocalDate.now().minusDays(45).toString();
+        String syncPastSess = "PAST-CORR-" + UUID.randomUUID();
+        long studentId = getFirstActiveStudentIdForClass(teacher1Token, 1L);
+        mockMvc.perform(post("/sync/batch")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "deviceIdentifier": "Dev-Past",
+                                  "sessions": [{"clientSessionId":"%s","classId":1,"attendanceDate":"%s","period":"DAILY","sessionName":"Past Offline"}],
+                                  "records": [{"clientOperationId":"OP-P-%s","clientSessionId":"%s","studentId":%d,"status":"ABSENT","markingMethod":"MANUAL"}],
+                                  "corrections": []
+                                }
+                                """.formatted(syncPastSess, pastDate, UUID.randomUUID(), syncPastSess, studentId)))
+                .andExpect(status().isOk());
+
+        MvcResult pastDaily = mockMvc.perform(get("/reports/daily?classId=1&date=" + pastDate)
+                        .header("Authorization", "Bearer " + teacher1Token))
+                .andExpect(status().isOk())
+                .andReturn();
+        long pastRecordId = -1;
+        for (JsonNode rec : objectMapper.readTree(pastDaily.getResponse().getContentAsString()).path("data").path("records")) {
+            if (rec.path("studentId").asLong() == studentId) {
+                pastRecordId = rec.path("recordId").asLong();
+                break;
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(pastRecordId > 0);
+
+        // Teacher direct past edit -> 403 Forbidden
+        mockMvc.perform(post("/attendance/correct")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recordId\":" + pastRecordId + ",\"newStatus\":\"PRESENT\",\"changeReason\":\"Teacher past edit\"}"))
+                .andExpect(status().isForbidden());
+
+        // Teacher submits Past-Date Correction Request -> Principal approves -> status becomes PRESENT
+        MvcResult corrReqRes = mockMvc.perform(post("/attendance/correction-requests")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recordId\":" + pastRecordId + ",\"newStatus\":\"PRESENT\",\"changeReason\":\"Verified register error\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andReturn();
+        long corrReqId = objectMapper.readTree(corrReqRes.getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        mockMvc.perform(post("/attendance/correction-requests/" + corrReqId + "/review")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approved\":true,\"reviewRemarks\":\"Approved by Principal\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"));
+
+        // 5. All new report endpoints + Principal admin tools return 200 OK
+        mockMvc.perform(get("/reports/class-wise?academicYear=2026-2027")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/reports/teacher-activity")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/reports/low-attendance?threshold=50")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/reports/range?classId=1&startDate=" + LocalDate.now().minusDays(30) + "&endDate=" + LocalDate.now())
+                        .header("Authorization", "Bearer " + teacher1Token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/attendance/student/" + studentId + "/history")
+                        .header("Authorization", "Bearer " + teacher1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.monthlySummaries", notNullValue()));
+
+        mockMvc.perform(get("/admin/backup")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.schoolSettings", notNullValue()));
+    }
 }

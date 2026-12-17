@@ -4,29 +4,88 @@
 
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-800 antialiased;
+    @apply bg-slate-50 text-slate-800 antialiased transition-colors duration-200;
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans Devanagari', sans-serif;
+  }
+
+  .dark body {
+    @apply bg-slate-950 text-slate-100;
   }
 }
 
 /* Custom UI enhancements */
 .glass-header {
-  background-color: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(8px);
+  background-color: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+}
+
+.dark .glass-header {
+  background-color: rgba(15, 23, 42, 0.92);
 }
 
 .offline-badge {
-  @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300;
+  @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-200 dark:border-amber-700;
 }
 
 .online-badge {
-  @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300;
+  @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-700;
+}
+
+/* Zero-specificity dark mode fallbacks so every page supports Light & Dark mode seamlessly */
+:where(.dark) .bg-white {
+  background-color: #0f172a;
+}
+
+:where(.dark) .bg-slate-50 {
+  background-color: #1e293b;
+}
+
+:where(.dark) .bg-slate-100 {
+  background-color: #020617;
+}
+
+:where(.dark) .text-slate-900,
+:where(.dark) .text-slate-800 {
+  color: #f1f5f9;
+}
+
+:where(.dark) .text-slate-700 {
+  color: #cbd5e1;
+}
+
+:where(.dark) .text-slate-600,
+:where(.dark) .text-slate-500 {
+  color: #94a3b8;
+}
+
+:where(.dark) .border-slate-200,
+:where(.dark) .border-slate-300,
+:where(.dark) .border-slate-100 {
+  border-color: #334155;
+}
+
+:where(.dark) .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1e293b;
+}
+
+:where(.dark) input:not([type="checkbox"]):not([type="radio"]),
+:where(.dark) select,
+:where(.dark) textarea {
+  background-color: #1e293b;
+  color: #f8fafc;
+  border-color: #475569;
+}
+
+:where(.dark) input::placeholder,
+:where(.dark) textarea::placeholder {
+  color: #64748b;
 }
 
 /* Print Friendly Styles for Attendance Reports & QR Badges */
 @media print {
   body {
-    background: white;
-    color: black;
+    background: white !important;
+    color: black !important;
   }
   .no-print {
     display: none !important;

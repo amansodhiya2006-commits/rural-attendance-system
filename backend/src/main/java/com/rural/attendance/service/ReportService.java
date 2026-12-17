@@ -15,6 +15,7 @@ import com.rural.attendance.repository.AttendanceSessionRepository;
 import com.rural.attendance.repository.ClassRepository;
 import com.rural.attendance.repository.StudentRepository;
 import com.rural.attendance.repository.TeacherClassAssignmentRepository;
+import com.rural.attendance.repository.UserRepository;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,17 +33,23 @@ public class ReportService {
     private final AttendanceSessionRepository sessionRepository;
     private final AttendanceRecordRepository recordRepository;
     private final TeacherClassAssignmentRepository assignmentRepository;
+    private final HolidayService holidayService;
+    private final UserRepository userRepository;
 
     public ReportService(ClassRepository classRepository,
                          StudentRepository studentRepository,
                          AttendanceSessionRepository sessionRepository,
                          AttendanceRecordRepository recordRepository,
-                         TeacherClassAssignmentRepository assignmentRepository) {
+                         TeacherClassAssignmentRepository assignmentRepository,
+                         HolidayService holidayService,
+                         UserRepository userRepository) {
         this.classRepository = classRepository;
         this.studentRepository = studentRepository;
         this.sessionRepository = sessionRepository;
         this.recordRepository = recordRepository;
         this.assignmentRepository = assignmentRepository;
+        this.holidayService = holidayService;
+        this.userRepository = userRepository;
     }
 
     private void verifyClassAccess(User currentUser, Long classId) {
@@ -248,11 +255,19 @@ public class ReportService {
             throw new BadRequestException("Minimum percentage cannot exceed maximum percentage");
         }
 
-        List<AttendanceSession> sessions = sessionRepository.findBySchoolClassIdAndAttendanceDateBetween(classId, startDate, endDate);
-        int totalSessionsConducted = sessions.size();
+        List<AttendanceSession> sessions = sessionRepository.findBySchoolClassIdAndAttendanceDateBetween(classId, startDate, endDate)
+                .stream()
+                .filter(s -> holidayService.isWorkingDay(s.getAttendanceDate()))
+                .collect(Collectors.toList());
+        int totalWorkingCalendarDays = holidayService.countWorkingDays(startDate, endDate);
+        int conductedWorkingSessions = (int) sessions.stream().map(AttendanceSession::getAttendanceDate).distinct().count();
+        int effectiveWorkingDays = totalWorkingCalendarDays > 0 ? totalWorkingCalendarDays : conductedWorkingSessions;
 
         List<Student> students = studentRepository.findBySchoolClassIdAndActive(classId, true);
-        List<AttendanceRecord> periodRecords = recordRepository.findByClassAndDateRange(classId, startDate, endDate);
+        List<AttendanceRecord> periodRecords = recordRepository.findByClassAndDateRange(classId, startDate, endDate)
+                .stream()
+                .filter(r -> holidayService.isWorkingDay(r.getSession().getAttendanceDate()))
+                .collect(Collectors.toList());
 
         Map<Long, List<AttendanceRecord>> studentRecordsMap = periodRecords.stream()
                 .collect(Collectors.groupingBy(r -> r.getStudent().getId()));
@@ -263,12 +278,22 @@ public class ReportService {
         for (Student s : students) {
             List<AttendanceRecord> sRecords = studentRecordsMap.getOrDefault(s.getId(), Collections.emptyList());
 
-            int present = (int) sRecords.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
-            int absent = (int) sRecords.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
-            int leave = (int) sRecords.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
+            // Deduplicate by date so multiple periods on one day don't exceed 1 working day
+            Map<LocalDate, String> dayStatusMap = new HashMap<>();
+            for (AttendanceRecord r : sRecords) {
+                LocalDate d = r.getSession().getAttendanceDate();
+                String existingSt = dayStatusMap.get(d);
+                if (existingSt == null || "PRESENT".equalsIgnoreCase(r.getStatus())) {
+                    dayStatusMap.put(d, r.getStatus());
+                }
+            }
 
-            int divisor = totalSessionsConducted > 0 ? totalSessionsConducted : (present + absent + leave);
-            double pct = divisor > 0 ? ((double) present / divisor * 100.0) : 0.0;
+            int present = (int) dayStatusMap.values().stream().filter(v -> "PRESENT".equalsIgnoreCase(v)).count();
+            int absent = (int) dayStatusMap.values().stream().filter(v -> "ABSENT".equalsIgnoreCase(v)).count();
+            int leave = (int) dayStatusMap.values().stream().filter(v -> "LEAVE".equalsIgnoreCase(v)).count();
+
+            int divisor = effectiveWorkingDays > 0 ? effectiveWorkingDays : (present + absent + leave);
+            double pct = divisor > 0 ? Math.min(100.0, ((double) present / divisor * 100.0)) : 0.0;
             pct = Math.round(pct * 10.0) / 10.0;
 
             StudentMonthlySummaryDto summary = new StudentMonthlySummaryDto();
@@ -299,7 +324,7 @@ public class ReportService {
         report.setClassName(classEntity.getClassName());
         report.setSection(classEntity.getSection());
         report.setAcademicYear(classEntity.getAcademicYear());
-        report.setTotalWorkingDays(totalSessionsConducted);
+        report.setTotalWorkingDays(effectiveWorkingDays);
         report.setOverallClassPercentage(Math.round(overallClassPct * 10.0) / 10.0);
         report.setThresholdPercentage(cutoff);
         report.setMinPercentage(minPct);
@@ -309,5 +334,146 @@ public class ReportService {
         report.setStudentSummaries(filteredSummaries);
 
         return report;
+    }
+
+    @Transactional(readOnly = true)
+    public MonthlyReportDto getCustomDateRangeReport(Long classId, LocalDate startDate, LocalDate endDate,
+                                                     Double threshold, Double minPct, Double maxPct, User currentUser) {
+        verifyClassAccess(currentUser, classId);
+        if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
+            throw new BadRequestException("Valid startDate and endDate are required.");
+        }
+        MonthlyReportDto report = buildRangeSummaryReport(classId, startDate, endDate, threshold, minPct, maxPct);
+        report.setYear(startDate.getYear());
+        report.setMonth(0);
+        report.setAcademicYear(startDate + " to " + endDate);
+        return report;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getClassWiseReport(LocalDate startDate, LocalDate endDate, String academicYear, User currentUser) {
+        LocalDate end = endDate != null ? endDate : LocalDate.now();
+        LocalDate start = startDate != null ? startDate : end.minusDays(30);
+        boolean isAdmin = currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole());
+
+        List<ClassEntity> classes = isAdmin
+                ? classRepository.findByActive(true)
+                : classRepository.findClassesAssignedToTeacher(currentUser.getId());
+
+        if (academicYear != null && !academicYear.isBlank()) {
+            String yr = academicYear.trim();
+            classes = classes.stream().filter(c -> yr.equals(c.getAcademicYear())).collect(Collectors.toList());
+        }
+
+        int workingDays = holidayService.countWorkingDays(start, end);
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (ClassEntity c : classes) {
+            List<Student> students = studentRepository.findBySchoolClassIdAndActive(c.getId(), true);
+            List<AttendanceRecord> recs = recordRepository.findByClassAndDateRange(c.getId(), start, end).stream()
+                    .filter(r -> holidayService.isWorkingDay(r.getSession().getAttendanceDate()))
+                    .collect(Collectors.toList());
+            long present = recs.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
+            long absent = recs.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
+            long leave = recs.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
+            long possible = (long) students.size() * Math.max(1, workingDays);
+            double pct = (!students.isEmpty() && workingDays > 0)
+                    ? Math.round(Math.min(100.0, ((double) present / possible) * 100.0) * 10.0) / 10.0
+                    : 0.0;
+
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("classId", c.getId());
+            m.put("className", c.getClassName());
+            m.put("section", c.getSection());
+            m.put("academicYear", c.getAcademicYear());
+            m.put("enrolledStudents", students.size());
+            m.put("workingDays", workingDays);
+            m.put("presentCount", present);
+            m.put("absentCount", absent);
+            m.put("leaveCount", leave);
+            m.put("attendancePercentage", pct);
+            result.add(m);
+        }
+        return result;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getTeacherActivityReport(LocalDate startDate, LocalDate endDate, User currentUser) {
+        LocalDate end = endDate != null ? endDate : LocalDate.now();
+        LocalDate start = startDate != null ? startDate : end.minusDays(30);
+        boolean isAdmin = currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole());
+
+        List<User> teachers = isAdmin
+                ? userRepository.findByRoleAndActive("ROLE_TEACHER", true)
+                : List.of(currentUser);
+        List<AttendanceSession> allSessions = sessionRepository.findAllRecentSessions().stream()
+                .filter(s -> !s.getAttendanceDate().isBefore(start) && !s.getAttendanceDate().isAfter(end))
+                .collect(Collectors.toList());
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (User teacher : teachers) {
+            List<ClassEntity> assigned = classRepository.findClassesAssignedToTeacher(teacher.getId());
+            List<AttendanceSession> teacherSessions = allSessions.stream()
+                    .filter(s -> s.getCreatedBy() != null && s.getCreatedBy().getId().equals(teacher.getId()))
+                    .collect(Collectors.toList());
+            LocalDate lastMarked = teacherSessions.stream()
+                    .map(AttendanceSession::getAttendanceDate)
+                    .max(LocalDate::compareTo)
+                    .orElse(null);
+
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("teacherId", teacher.getId());
+            m.put("teacherCode", teacher.getTeacherCode());
+            m.put("teacherName", teacher.getName());
+            m.put("assignedClasses", assigned.stream().map(c -> c.getClassName() + " - " + c.getSection()).collect(Collectors.joining(", ")));
+            m.put("sessionsConducted", teacherSessions.size());
+            m.put("lastSessionDate", lastMarked != null ? lastMarked.toString() : null);
+            rows.add(m);
+        }
+        return rows;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getLowAttendanceReport(Long classId, LocalDate startDate, LocalDate endDate,
+                                                            Double threshold, User currentUser) {
+        LocalDate end = endDate != null ? endDate : LocalDate.now();
+        LocalDate start = startDate != null ? startDate : end.minusDays(30);
+        double cutoff = (threshold != null && threshold >= 0 && threshold <= 100) ? threshold : 50.0;
+        boolean isAdmin = currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole());
+
+        List<ClassEntity> targetClasses;
+        if (classId != null) {
+            verifyClassAccess(currentUser, classId);
+            targetClasses = List.of(classRepository.findById(classId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Class not found")));
+        } else {
+            targetClasses = isAdmin
+                    ? classRepository.findByActive(true)
+                    : classRepository.findClassesAssignedToTeacher(currentUser.getId());
+        }
+
+        List<Map<String, Object>> lowStudents = new ArrayList<>();
+        for (ClassEntity c : targetClasses) {
+            MonthlyReportDto summary = buildRangeSummaryReport(c.getId(), start, end, cutoff, null, null);
+            for (StudentMonthlySummaryDto s : summary.getStudentSummaries()) {
+                if (s.isBelowThreshold()) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("studentId", s.getStudentId());
+                    m.put("admissionNumber", s.getAdmissionNumber());
+                    m.put("fullName", s.getFullName());
+                    m.put("rollNumber", s.getRollNumber());
+                    m.put("classId", c.getId());
+                    m.put("className", c.getClassName());
+                    m.put("section", c.getSection());
+                    m.put("presentDays", s.getPresentDays());
+                    m.put("absentDays", s.getAbsentDays());
+                    m.put("leaveDays", s.getLeaveDays());
+                    m.put("totalWorkingDays", s.getTotalSessions());
+                    m.put("attendancePercentage", s.getAttendancePercentage());
+                    m.put("thresholdPercentage", cutoff);
+                    lowStudents.add(m);
+                }
+            }
+        }
+        return lowStudents;
     }
 }

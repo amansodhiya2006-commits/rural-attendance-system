@@ -10,7 +10,6 @@ import com.rural.attendance.service.AuthService;
 import com.rural.attendance.service.StudentService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -48,7 +47,6 @@ public class StudentController {
     }
 
     @GetMapping("/next-scholar-number")
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<String>> getNextScholarNumber() {
         return ResponseEntity.ok(ApiResponse.ok("Next scholar number generated", studentService.generateNextScholarNumber()));
     }
@@ -68,7 +66,7 @@ public class StudentController {
     }
 
     @PostMapping("/import")
-    @PreAuthorize("hasRole('ADMIN')")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<StudentImportResultDto>> importStudents(
             @RequestBody StudentImportRequest request) {
         StudentImportResultDto result = studentService.importStudents(request);
@@ -79,38 +77,38 @@ public class StudentController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<StudentDto>> createStudent(@Valid @RequestBody CreateStudentRequest request) {
-        StudentDto created = studentService.createStudent(request);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        StudentDto created = studentService.createStudent(request, currentUser);
         return ResponseEntity.ok(ApiResponse.ok("Student created successfully", created));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<StudentDto>> updateStudent(
             @PathVariable Long id, @Valid @RequestBody CreateStudentRequest request) {
-        StudentDto updated = studentService.updateStudent(id, request);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        StudentDto updated = studentService.updateStudent(id, request, currentUser);
         return ResponseEntity.ok(ApiResponse.ok("Student details updated", updated));
     }
 
     @PatchMapping("/{id}/toggle-active")
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<StudentDto>> toggleStudentActive(@PathVariable Long id) {
-        StudentDto updated = studentService.toggleStudentActive(id);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        StudentDto updated = studentService.toggleStudentActive(id, currentUser);
         return ResponseEntity.ok(ApiResponse.ok("Student status updated", updated));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Void>> deleteStudentPermanently(@PathVariable Long id) {
-        studentService.deleteStudentPermanently(id);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        studentService.deleteStudentPermanently(id, currentUser);
         return ResponseEntity.ok(ApiResponse.ok("Student and associated records permanently removed", null));
     }
 
     @PostMapping("/{id}/regenerate-qr")
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<StudentDto>> regenerateQrCode(@PathVariable Long id) {
-        StudentDto updated = studentService.regenerateQrCode(id);
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        StudentDto updated = studentService.regenerateQrCode(id, currentUser);
         return ResponseEntity.ok(ApiResponse.ok("Student QR code regenerated successfully", updated));
     }
 }

@@ -8,6 +8,8 @@ public class AuthResponse {
     private String username;
     private String email;
     private String phoneNumber;
+    private String teacherCode;
+    private Boolean mustChangePassword;
     private String role;
     private long expiresAt;
 
@@ -53,6 +55,12 @@ public class AuthResponse {
 
     public String getPhoneNumber() { return phoneNumber; }
     public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
+
+    public String getTeacherCode() { return teacherCode; }
+    public void setTeacherCode(String teacherCode) { this.teacherCode = teacherCode; }
+
+    public Boolean getMustChangePassword() { return mustChangePassword; }
+    public void setMustChangePassword(Boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; }
 
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }

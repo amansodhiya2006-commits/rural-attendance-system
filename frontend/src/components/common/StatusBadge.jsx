@@ -14,6 +14,9 @@ export default function StatusBadge({ status, size = 'sm' }) {
   if (norm === 'LEAVE') {
     return <span className={`inline-flex items-center rounded-full bg-amber-100 text-amber-800 border border-amber-300 ${sizeClasses}`}>● On Leave</span>;
   }
+  if (norm === 'LATE') {
+    return <span className={`inline-flex items-center rounded-full bg-purple-100 text-purple-800 border border-purple-300 ${sizeClasses}`}>● Late</span>;
+  }
   if (norm === 'SYNCED') {
     return <span className={`inline-flex items-center rounded-full bg-blue-100 text-blue-800 border border-blue-300 ${sizeClasses}`}>✓ Synchronized</span>;
   }

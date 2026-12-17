@@ -23,9 +23,14 @@ import {
 } from 'lucide-react';
 import { reportService } from '../services/reportService';
 import { leaveService } from '../services/leaveService';
+import { attendanceService } from '../services/attendanceService';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { useLanguage } from '../hooks/useLanguage';
+import { useToast } from '../hooks/useToast';
 import StatusBadge from '../components/common/StatusBadge';
+import ConfirmDialog from '../components/common/ConfirmDialog';
+import { AttendanceBreakdownChart, AttendancePercentageChart } from '../components/charts/AttendanceCharts';
 import {
   getCachedClasses,
   getAllCachedStudents,
@@ -36,21 +41,30 @@ import {
 export default function Dashboard() {
   const { user, isAdmin } = useAuth();
   const { isOnline, isSyncing, pendingCount, lastSyncSuccess, syncNow } = useNetworkStatus();
+  const { t } = useLanguage();
+  const toast = useToast();
 
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [pendingLeaves, setPendingLeaves] = useState([]);
+  const [pendingCorrections, setPendingCorrections] = useState([]);
   const [leaveReviewNote, setLeaveReviewNote] = useState('');
   const [leaveActionError, setLeaveActionError] = useState('');
   const [previewAttachment, setPreviewAttachment] = useState(null);
+  const [leaveConfirm, setLeaveConfirm] = useState(null); // { leave, approved }
+  const [isReviewingLeave, setIsReviewingLeave] = useState(false);
 
   const fetchPendingLeaves = async () => {
     if (!isAdmin || !navigator.onLine) return;
     try {
-      const list = await leaveService.getLeaves('PENDING');
-      setPendingLeaves(list || []);
+      const [leaveList, corrList] = await Promise.all([
+        leaveService.getLeaves('PENDING'),
+        attendanceService.getCorrectionRequests('PENDING').catch(() => []),
+      ]);
+      setPendingLeaves(leaveList || []);
+      setPendingCorrections(corrList || []);
     } catch (err) {
-      console.warn('Could not load pending leave requests:', err);
+      console.warn('Could not load pending approval queues:', err);
     }
   };
 
@@ -141,11 +155,11 @@ export default function Dashboard() {
       {/* Welcome Banner & Sync Header */}
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            Welcome back, {user?.name || 'Educator'}!
+          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            {t('welcomeBack')}, {user?.name || 'Educator'}!
           </h2>
-          <p className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
-            <span>{isAdmin ? 'School Administrator Portal' : 'Class Teacher Dashboard'} • Government Adarsh Rural School</span>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-2">
+            <span>{isAdmin ? t('adminPortalSub') : t('teacherPortalSub')}</span>
             {stats?.isLocalFallback && (
               <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
                 Showing Local Cached Data
@@ -208,59 +222,108 @@ export default function Dashboard() {
         </div>
       )}
 
+      {stats?.holidayToday && (
+        <div className="bg-purple-50 dark:bg-purple-900/30 border border-purple-300 dark:border-purple-700 rounded-xl p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Calendar className="w-5 h-5 text-purple-600 shrink-0" />
+            <div>
+              <p className="text-xs font-bold text-purple-900 dark:text-purple-100">
+                School Holiday / Non-Working Day Today: {stats.holidayTitle || stats.holidayReason}
+              </p>
+              <p className="text-[11px] text-purple-700 dark:text-purple-200">
+                Excluded automatically from working-day attendance percentages.
+              </p>
+            </div>
+          </div>
+          {isAdmin && (
+            <Link
+              to="/holidays"
+              className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg shrink-0"
+            >
+              Manage Holidays
+            </Link>
+          )}
+        </div>
+      )}
+
       {/* Metrics Cards Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Students */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-lg bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
             <Users className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xl font-bold text-slate-900">
+            <div className="text-xl font-bold text-slate-900 dark:text-slate-100">
               {loading ? '...' : stats?.totalStudents || 0}
             </div>
-            <div className="text-xs text-slate-500 font-medium">Total Enrolled</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">{t('totalEnrolled')}</div>
           </div>
         </div>
 
-        {/* Classes */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
+        {/* Classes & Teachers */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-bold">
             <BookOpen className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xl font-bold text-slate-900">
-              {loading ? '...' : stats?.totalClasses || 0}
+            <div className="text-xl font-bold text-slate-900 dark:text-slate-100">
+              {loading ? '...' : `${stats?.totalClasses || 0} (${stats?.totalSections || stats?.totalClasses || 0})`}
             </div>
-            <div className="text-xs text-slate-500 font-medium">Active Classes</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              {t('activeClasses')} • Teachers: {stats?.totalTeachers || 0}
+            </div>
           </div>
         </div>
 
         {/* Present Today */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-lg bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
             <CheckCircle className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xl font-bold text-slate-900">
+            <div className="text-xl font-bold text-slate-900 dark:text-slate-100">
               {loading ? '...' : stats?.todayPresentCount || 0}
             </div>
-            <div className="text-xs text-slate-500 font-medium">Present Today</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              {t('presentToday')} {stats?.todayLateCount ? `(+${stats.todayLateCount} Late)` : ''}
+            </div>
           </div>
         </div>
 
         {/* Absent Today */}
-        <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-lg bg-red-50 text-red-600 flex items-center justify-center font-bold">
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-lg bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400 flex items-center justify-center font-bold">
             <XCircle className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xl font-bold text-slate-900">
+            <div className="text-xl font-bold text-slate-900 dark:text-slate-100">
               {loading ? '...' : stats?.todayAbsentCount || 0}
             </div>
-            <div className="text-xs text-slate-500 font-medium">Absent Today</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              {t('absentToday')} • Leave: {stats?.todayLeaveCount || 0}
+            </div>
           </div>
         </div>
+      </div>
+
+      {/* Interactive Analytics Charts Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <AttendanceBreakdownChart
+          present={stats?.todayPresentCount || 0}
+          absent={stats?.todayAbsentCount || 0}
+          leave={stats?.todayLeaveCount || 0}
+          title={t('todayBreakdownChart')}
+        />
+        <AttendancePercentageChart
+          title={t('recentSessionsChart')}
+          threshold={50}
+          items={(stats?.recentSessions || []).map((s) => ({
+            label: `${s.className?.replace('Class ', 'C')}-${s.section}`,
+            sublabel: s.attendanceDate,
+            value: s.attendancePercentage || 0,
+          }))}
+        />
       </div>
 
       {/* Second Row: Percentage, Leave, and Quick Actions */}
@@ -346,6 +409,59 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* Principal Pending Past-Date Attendance Correction Requests */}
+      {isAdmin && pendingCorrections.length > 0 && (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-indigo-200 dark:border-indigo-800 shadow-sm overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-indigo-100 dark:border-indigo-800 flex items-center justify-between bg-indigo-50/50 dark:bg-indigo-950/30">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-indigo-600" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Pending Teacher Past-Date Correction Requests ({pendingCorrections.length})
+              </h3>
+            </div>
+            <Link to="/attendance/correct" className="text-xs text-blue-600 font-semibold hover:underline">
+              Review All
+            </Link>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {pendingCorrections.slice(0, 5).map((req) => (
+              <div key={req.id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="font-bold text-slate-900 dark:text-slate-100">{req.studentName}</span> ({req.className} - {req.section}, {req.sessionDate})
+                  <div className="text-[11px] text-slate-500">
+                    {req.requestedFromStatus} → <strong className="text-emerald-600">{req.requestedToStatus}</strong> • By {req.requestedByName}: &ldquo;{req.changeReason}&rdquo;
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await attendanceService.reviewCorrectionRequest(req.id, true, 'Approved on Dashboard');
+                      toast.success('Correction approved & applied.');
+                      fetchStats();
+                    }}
+                    className="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await attendanceService.reviewCorrectionRequest(req.id, false, 'Rejected on Dashboard');
+                      toast.info('Correction request rejected.');
+                      fetchStats();
+                    }}
+                    className="px-3 py-1 rounded bg-red-600 hover:bg-red-700 text-white font-semibold"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Principal Pending Leave Approvals */}
       {isAdmin && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -412,17 +528,8 @@ export default function Dashboard() {
 
                     <button
                       type="button"
-                      onClick={async () => {
-                        setLeaveActionError('');
-                        try {
-                          await leaveService.reviewLeave(lv.id, true, leaveReviewNote || 'Approved by Principal');
-                          await fetchPendingLeaves();
-                          fetchStats();
-                        } catch (err) {
-                          setLeaveActionError(err.message || 'Approval failed');
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                      onClick={() => setLeaveConfirm({ leave: lv, approved: true })}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 transition"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Approve</span>
@@ -430,17 +537,8 @@ export default function Dashboard() {
 
                     <button
                       type="button"
-                      onClick={async () => {
-                        setLeaveActionError('');
-                        try {
-                          await leaveService.reviewLeave(lv.id, false, leaveReviewNote || 'Rejected; attendance stays Absent');
-                          await fetchPendingLeaves();
-                          fetchStats();
-                        } catch (err) {
-                          setLeaveActionError(err.message || 'Rejection failed');
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                      onClick={() => setLeaveConfirm({ leave: lv, approved: false })}
+                      className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold inline-flex items-center gap-1 transition"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       <span>Reject</span>
@@ -547,6 +645,49 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+
+      {/* Confirmation Dialog for Leave Approval / Rejection */}
+      <ConfirmDialog
+        open={Boolean(leaveConfirm)}
+        variant={leaveConfirm?.approved ? 'success' : 'danger'}
+        title={leaveConfirm?.approved ? 'Approve Student Leave?' : 'Reject Student Leave?'}
+        message={
+          leaveConfirm
+            ? `${leaveConfirm.approved ? 'Approve' : 'Reject'} ${leaveConfirm.leave.totalDays}-day leave (${leaveConfirm.leave.startDate} to ${leaveConfirm.leave.endDate}) for ${leaveConfirm.leave.studentName}?`
+            : ''
+        }
+        confirmLabel={leaveConfirm?.approved ? 'Confirm Approval' : 'Confirm Rejection'}
+        cancelLabel={t('cancel')}
+        withInput
+        inputLabel="Principal Remarks (Optional)"
+        defaultInputValue={
+          leaveConfirm?.approved ? 'Approved by Principal' : 'Rejected; attendance remains Absent'
+        }
+        isLoading={isReviewingLeave}
+        onCancel={() => setLeaveConfirm(null)}
+        onConfirm={async (remarks) => {
+          if (!leaveConfirm) return;
+          setIsReviewingLeave(true);
+          setLeaveActionError('');
+          try {
+            await leaveService.reviewLeave(leaveConfirm.leave.id, leaveConfirm.approved, remarks);
+            toast.success(
+              leaveConfirm.approved
+                ? `Approved leave for ${leaveConfirm.leave.studentName}.`
+                : `Rejected leave for ${leaveConfirm.leave.studentName}; attendance remains Absent.`
+            );
+            setLeaveConfirm(null);
+            await fetchPendingLeaves();
+            fetchStats();
+          } catch (err) {
+            const msg = err.message || 'Leave review failed';
+            setLeaveActionError(msg);
+            toast.error(msg);
+          } finally {
+            setIsReviewingLeave(false);
+          }
+        }}
+      />
     </div>
   );
 }

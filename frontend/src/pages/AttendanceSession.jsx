@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { classService } from '../services/classService';
 import { attendanceService } from '../services/attendanceService';
+import { holidayService } from '../services/holidayService';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 import { getCachedStudentsByClass } from '../offline/offlineStorage';
@@ -33,6 +34,7 @@ export default function AttendanceSession() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
+  const [holidayStatus, setHolidayStatus] = useState(null);
 
   useEffect(() => {
     async function fetchClasses() {
@@ -67,8 +69,25 @@ export default function AttendanceSession() {
     return () => window.removeEventListener('rural-offline-cache-updated', handleCacheUpdate);
   }, [isOnline]);
 
+  useEffect(() => {
+    let active = true;
+    holidayService
+      .checkDateStatus(attendanceDate)
+      .then((res) => {
+        if (active) setHolidayStatus(res || null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [attendanceDate, isOnline]);
+
   const handleStartSession = async (e) => {
     e.preventDefault();
+    if (holidayStatus?.isNonWorkingDay) {
+      setErrorMessage(`Cannot start attendance on a non-working day: ${holidayStatus.title || holidayStatus.reason}`);
+      return;
+    }
     if (!selectedClassId) {
       setErrorMessage('Please select a class first.');
       return;
@@ -130,6 +149,20 @@ export default function AttendanceSession() {
           <span>
             Offline Mode: Showing {classes.length} cached class(es) from your device. Attendance will save locally and sync automatically when internet returns.
           </span>
+        </div>
+      )}
+
+      {holidayStatus?.isNonWorkingDay && (
+        <div className="p-4 bg-purple-50 dark:bg-purple-900/30 border-2 border-purple-300 dark:border-purple-700 text-purple-900 dark:text-purple-100 text-xs rounded-xl flex items-start gap-3">
+          <Calendar className="w-5 h-5 text-purple-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold text-sm">
+              Holiday / Non-Working Day: {holidayStatus.title || holidayStatus.reason || 'School Closed'}
+            </p>
+            <p className="mt-0.5">
+              Normal attendance cannot be marked today ({attendanceDate}). This day is automatically excluded from working days in reports.
+            </p>
+          </div>
         </div>
       )}
 
@@ -283,10 +316,10 @@ export default function AttendanceSession() {
           <div className="pt-2">
             <button
               type="submit"
-              disabled={isLoading || classes.length === 0}
+              disabled={isLoading || classes.length === 0 || Boolean(holidayStatus?.isNonWorkingDay)}
               className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs rounded-lg shadow-md transition flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              <span>Proceed to Attendance Sheet</span>
+              <span>{holidayStatus?.isNonWorkingDay ? 'Attendance Disabled on Holiday' : 'Proceed to Attendance Sheet'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

@@ -5,7 +5,7 @@ import jakarta.validation.constraints.Pattern;
 
 public class MobileOtpVerifyRequest {
     @NotBlank(message = "Mobile number is required")
-    @Pattern(regexp = "^(\\+91[\\-\\s]?)?[6-9]\\d{9}$", message = "Enter a valid 10-digit Indian mobile number")
+    @Pattern(regexp = "^[7-9]\\d{9}$", message = "Mobile number must be exactly 10 digits starting with 7, 8, or 9")
     private String phoneNumber;
 
     @NotBlank(message = "OTP is required")

@@ -132,3 +132,28 @@ export function exportMonthlyReportToPdf(report) {
     : `${report.year}_${report.month}`;
   doc.save(`Attendance_${report.className}_${report.section}_${fileSuffix}.pdf`);
 }
+
+export function exportGenericTableToPdf(title, subtitle, head, rows, filename) {
+  const doc = new jsPDF('landscape');
+  doc.setFontSize(18);
+  doc.setTextColor(30, 58, 138);
+  doc.text('Government Adarsh Rural School', 14, 18);
+
+  doc.setFontSize(13);
+  doc.setTextColor(71, 85, 105);
+  doc.text(title, 14, 26);
+
+  doc.setFontSize(10);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`${subtitle} | Generated: ${new Date().toLocaleDateString()}`, 14, 32);
+
+  doc.autoTable({
+    startY: 38,
+    head: [head],
+    body: rows,
+    theme: 'striped',
+    headStyles: { fillColor: [30, 64, 175] },
+  });
+
+  doc.save(filename || 'Attendance_Report.pdf');
+}

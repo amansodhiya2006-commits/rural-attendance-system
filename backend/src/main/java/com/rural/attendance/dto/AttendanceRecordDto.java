@@ -1,10 +1,12 @@
 package com.rural.attendance.dto;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 public class AttendanceRecordDto {
     private Long id;
     private Long sessionId;
+    private LocalDate attendanceDate;
     private Long studentId;
     private String studentName;
     private String admissionNumber;
@@ -25,6 +27,9 @@ public class AttendanceRecordDto {
 
     public Long getSessionId() { return sessionId; }
     public void setSessionId(Long sessionId) { this.sessionId = sessionId; }
+
+    public LocalDate getAttendanceDate() { return attendanceDate; }
+    public void setAttendanceDate(LocalDate attendanceDate) { this.attendanceDate = attendanceDate; }
 
     public Long getStudentId() { return studentId; }
     public void setStudentId(Long studentId) { this.studentId = studentId; }

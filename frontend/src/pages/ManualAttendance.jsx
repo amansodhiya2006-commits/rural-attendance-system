@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { studentService } from '../services/studentService';
 import { attendanceService } from '../services/attendanceService';
+import { holidayService } from '../services/holidayService';
 import { leaveService } from '../services/leaveService';
 import { getLocalSessionRecords } from '../offline/offlineStorage';
 import { parseCsvText, getCsvField } from '../utils/csvParser';
@@ -40,6 +41,7 @@ export default function ManualAttendance() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [holidayStatus, setHolidayStatus] = useState(null);
   const [successInfo, setSuccessInfo] = useState(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
@@ -127,7 +129,11 @@ export default function ManualAttendance() {
     }
 
     loadRoster();
-  }, [classId]);
+    holidayService
+      .checkDateStatus(attendanceDate)
+      .then((res) => setHolidayStatus(res || null))
+      .catch(() => {});
+  }, [classId, attendanceDate]);
 
   const handleStatusChange = (studentId, status) => {
     setAttendanceMap((prev) => ({
@@ -201,7 +207,8 @@ export default function ManualAttendance() {
   const presentCount = Object.values(attendanceMap).filter((v) => v.status === 'PRESENT').length;
   const absentCount = Object.values(attendanceMap).filter((v) => v.status === 'ABSENT').length;
   const leaveCount = Object.values(attendanceMap).filter((v) => v.status === 'LEAVE').length;
-  const attendancePercentage = totalStudents > 0 ? Math.round((presentCount / totalStudents) * 100) : 0;
+  const lateCount = Object.values(attendanceMap).filter((v) => v.status === 'LATE').length;
+  const attendancePercentage = totalStudents > 0 ? Math.round(((presentCount + lateCount) / totalStudents) * 100) : 0;
 
   const filteredStudents = students.filter(
     (s) =>
@@ -273,28 +280,41 @@ export default function ManualAttendance() {
       </div>
 
       {/* Class Level Live Attendance Summary Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-center">
-        <div className="p-2 border-r border-slate-100">
-          <div className="text-lg font-extrabold text-slate-900">{totalStudents}</div>
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm text-center">
+        <div className="p-2 border-r border-slate-100 dark:border-slate-800">
+          <div className="text-lg font-extrabold text-slate-900 dark:text-slate-100">{totalStudents}</div>
           <div className="text-[11px] text-slate-500 font-medium">Total Enrolled</div>
         </div>
-        <div className="p-2 border-r border-slate-100">
+        <div className="p-2 border-r border-slate-100 dark:border-slate-800">
           <div className="text-lg font-extrabold text-emerald-600">{presentCount}</div>
           <div className="text-[11px] text-slate-500 font-medium">Present</div>
         </div>
-        <div className="p-2 border-r border-slate-100">
+        <div className="p-2 border-r border-slate-100 dark:border-slate-800">
           <div className="text-lg font-extrabold text-red-600">{absentCount}</div>
           <div className="text-[11px] text-slate-500 font-medium">Absent</div>
         </div>
-        <div className="p-2 border-r border-slate-100">
+        <div className="p-2 border-r border-slate-100 dark:border-slate-800">
           <div className="text-lg font-extrabold text-amber-600">{leaveCount}</div>
           <div className="text-[11px] text-slate-500 font-medium">On Leave</div>
+        </div>
+        <div className="p-2 border-r border-slate-100 dark:border-slate-800">
+          <div className="text-lg font-extrabold text-purple-600">{lateCount}</div>
+          <div className="text-[11px] text-slate-500 font-medium">Late</div>
         </div>
         <div className="col-span-2 sm:col-span-1 p-2">
           <div className="text-lg font-extrabold text-blue-600">{attendancePercentage}%</div>
           <div className="text-[11px] text-slate-500 font-medium">Attendance %</div>
         </div>
       </div>
+
+      {holidayStatus?.isNonWorkingDay && (
+        <div className="p-3 bg-purple-50 border border-purple-300 text-purple-900 text-xs rounded-lg flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-purple-600 shrink-0" />
+          <span>
+            Holiday / Weekly Off ({holidayStatus.title || holidayStatus.reason}): Submissions are disabled for this date.
+          </span>
+        </div>
+      )}
 
       {/* Success Notification Banner */}
       {successInfo && (
@@ -439,6 +459,19 @@ export default function ManualAttendance() {
                       <Clock className="w-3.5 h-3.5" />
                       <span>Leave</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleStatusChange(s.id, 'LATE')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 ${
+                        currentStatus === 'LATE'
+                          ? 'bg-purple-600 text-white shadow-sm ring-2 ring-purple-300'
+                          : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Late</span>
+                    </button>
                   </div>
                 </div>
               );
@@ -467,7 +500,7 @@ export default function ManualAttendance() {
           <button
             type="button"
             onClick={() => handleSaveOrSubmit(true)}
-            disabled={isSubmitting || totalStudents === 0}
+            disabled={isSubmitting || totalStudents === 0 || Boolean(holidayStatus?.isNonWorkingDay)}
             className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
@@ -477,7 +510,7 @@ export default function ManualAttendance() {
           <button
             type="button"
             onClick={() => handleSaveOrSubmit(false)}
-            disabled={isSubmitting || totalStudents === 0}
+            disabled={isSubmitting || totalStudents === 0 || Boolean(holidayStatus?.isNonWorkingDay)}
             className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-md transition disabled:opacity-50"
           >
             {isSubmitting ? (

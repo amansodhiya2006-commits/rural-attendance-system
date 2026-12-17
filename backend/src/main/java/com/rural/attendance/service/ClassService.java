@@ -77,8 +77,11 @@ public class ClassService {
         School school = schoolRepository.findById(request.getSchoolId())
                 .orElseThrow(() -> new ResourceNotFoundException("School not found with id: " + request.getSchoolId()));
 
+        String normalizedClassName = normalizeClassName1To12(request.getClassName());
+        String normalizedSection = normalizeSectionAToD(request.getSection());
+
         Optional<ClassEntity> existing = classRepository.findBySchoolIdAndClassNameAndSectionAndAcademicYear(
-                school.getId(), request.getClassName().trim(), request.getSection().trim(), request.getAcademicYear().trim()
+                school.getId(), normalizedClassName, normalizedSection, request.getAcademicYear().trim()
         );
 
         if (existing.isPresent()) {
@@ -87,8 +90,8 @@ public class ClassService {
 
         ClassEntity newClass = new ClassEntity();
         newClass.setSchool(school);
-        newClass.setClassName(request.getClassName().trim());
-        newClass.setSection(request.getSection().trim().toUpperCase());
+        newClass.setClassName(normalizedClassName);
+        newClass.setSection(normalizedSection);
         newClass.setAcademicYear(request.getAcademicYear().trim());
         newClass.setActive(true);
 
@@ -100,11 +103,27 @@ public class ClassService {
         ClassEntity entity = classRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + id));
 
-        entity.setClassName(request.getClassName().trim());
-        entity.setSection(request.getSection().trim().toUpperCase());
+        entity.setClassName(normalizeClassName1To12(request.getClassName()));
+        entity.setSection(normalizeSectionAToD(request.getSection()));
         entity.setAcademicYear(request.getAcademicYear().trim());
 
         return toDto(classRepository.save(entity));
+    }
+
+    private String normalizeClassName1To12(String raw) {
+        String trimmed = raw != null ? raw.trim() : "";
+        if (!trimmed.matches("^Class\\s+([1-9]|1[0-2])$")) {
+            throw new BadRequestException("Class must be between Class 1 and Class 12");
+        }
+        return "Class " + trimmed.replaceAll("\\D+", "");
+    }
+
+    private String normalizeSectionAToD(String raw) {
+        String trimmed = raw != null ? raw.trim().toUpperCase() : "";
+        if (!trimmed.matches("^[A-D]$")) {
+            throw new BadRequestException("Section must be A, B, C, or D");
+        }
+        return trimmed;
     }
 
     @Transactional

@@ -42,7 +42,7 @@ export default function DashboardLayout() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100">
+    <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors duration-200">
       <OfflineBanner />
       <Navbar onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
 

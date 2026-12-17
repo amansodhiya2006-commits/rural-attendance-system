@@ -14,4 +14,5 @@ public interface TeacherClassAssignmentRepository extends JpaRepository<TeacherC
     Optional<TeacherClassAssignment> findByTeacherIdAndSchoolClassIdAndAcademicYear(Long teacherId, Long classId, String academicYear);
     boolean existsByTeacherIdAndSchoolClassId(Long teacherId, Long classId);
     void deleteBySchoolClassId(Long classId);
+    void deleteByTeacherId(Long teacherId);
 }

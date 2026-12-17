@@ -59,4 +59,45 @@ public class ReportController {
         MonthlyReportDto report = reportService.getSessionReport(classId, academicYear, threshold, minPct, maxPct, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(report));
     }
+
+    @GetMapping("/range")
+    public ResponseEntity<ApiResponse<MonthlyReportDto>> getCustomDateRangeReport(
+            @RequestParam Long classId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false, defaultValue = "50.0") Double threshold,
+            @RequestParam(required = false) Double minPct,
+            @RequestParam(required = false) Double maxPct) {
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        return ResponseEntity.ok(ApiResponse.ok(
+                reportService.getCustomDateRangeReport(classId, startDate, endDate, threshold, minPct, maxPct, currentUser)
+        ));
+    }
+
+    @GetMapping("/class-wise")
+    public ResponseEntity<ApiResponse<java.util.List<java.util.Map<String, Object>>>> getClassWiseReport(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) String academicYear) {
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        return ResponseEntity.ok(ApiResponse.ok(reportService.getClassWiseReport(startDate, endDate, academicYear, currentUser)));
+    }
+
+    @GetMapping("/teacher-activity")
+    public ResponseEntity<ApiResponse<java.util.List<java.util.Map<String, Object>>>> getTeacherActivityReport(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        return ResponseEntity.ok(ApiResponse.ok(reportService.getTeacherActivityReport(startDate, endDate, currentUser)));
+    }
+
+    @GetMapping("/low-attendance")
+    public ResponseEntity<ApiResponse<java.util.List<java.util.Map<String, Object>>>> getLowAttendanceReport(
+            @RequestParam(required = false) Long classId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false, defaultValue = "50.0") Double threshold) {
+        User currentUser = authService.getCurrentAuthenticatedUser();
+        return ResponseEntity.ok(ApiResponse.ok(reportService.getLowAttendanceReport(classId, startDate, endDate, threshold, currentUser)));
+    }
 }

@@ -78,6 +78,25 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok(profile));
     }
 
+    @PutMapping("/me")
+    public ResponseEntity<ApiResponse<UserProfileDto>> updateCurrentUser(@RequestBody Map<String, Object> updates) {
+        com.rural.attendance.entity.User currentUser = authService.getCurrentAuthenticatedUser();
+        return ResponseEntity.ok(ApiResponse.ok("Profile updated", authService.updateUserProfile(currentUser.getId(), updates, currentUser)));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<ApiResponse<Void>> changePassword(@RequestBody Map<String, String> body) {
+        authService.changeOwnPassword(body.get("currentPassword"), body.get("newPassword"));
+        return ResponseEntity.ok(ApiResponse.ok("Password changed successfully", null));
+    }
+
+    @GetMapping("/next-teacher-id")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<String>> getNextTeacherId(
+            @RequestParam(required = false, defaultValue = "ROLE_TEACHER") String role) {
+        return ResponseEntity.ok(ApiResponse.ok("Next ID generated", authService.generateNextTeacherCode(role)));
+    }
+
     @GetMapping("/teachers")
     public ResponseEntity<ApiResponse<List<UserProfileDto>>> getTeachers() {
         List<UserProfileDto> teachers = authService.getTeachers();

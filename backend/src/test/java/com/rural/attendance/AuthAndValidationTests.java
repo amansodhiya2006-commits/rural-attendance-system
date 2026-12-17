@@ -205,7 +205,7 @@ class AuthAndValidationTests {
                   "name": "Ravi Kumar",
                   "username": "ravikumar",
                   "email": "ravi@untrusted.xyz",
-                  "password": "password123",
+                  "password": "Teacher@123",
                   "phoneNumber": "9826099999"
                 }
                 """;
@@ -253,7 +253,7 @@ class AuthAndValidationTests {
                         .content(invalidNumberFields))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.rollNumber", containsString("numeric digits")))
-                .andExpect(jsonPath("$.data.guardianPhone", containsString("10-digit")));
+                .andExpect(jsonPath("$.data.guardianPhone", containsString("10 digits starting with 6, 7, 8, or 9")));
 
         // 4. Invalid academicYear format on class creation
         String badClassYear = """
@@ -270,6 +270,59 @@ class AuthAndValidationTests {
                         .content(badClassYear))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.data.academicYear", containsString("YYYY-YYYY")));
+
+        // 5. Reject invalid Indian mobile numbers (e.g. starts with 1, 9 digits, 11 digits, letters)
+        for (String badPhone : new String[]{"1234567890", "987654321", "98765432101", "98765abc10", "+919876543210"}) {
+            String badPhoneStudent = """
+                    {
+                      "admissionNumber": "SCH-993",
+                      "fullName": "Aarav Verma",
+                      "gender": "Male",
+                      "rollNumber": "14",
+                      "classId": 1,
+                      "guardianName": "Mukesh Verma",
+                      "guardianPhone": "%s"
+                    }
+                    """.formatted(badPhone);
+            mockMvc.perform(post("/students")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(badPhoneStudent))
+                    .andExpect(status().isBadRequest());
+        }
+
+        // 6. Reject weak passwords (no uppercase / no special char / <8 chars / contains spaces)
+        for (String weakPwd : new String[]{"school123", "SCHOOL123", "School@", "School @123"}) {
+            String weakPwdTeacher = """
+                    {
+                      "name": "Weak Pass Teacher",
+                      "username": "weak_t_%d",
+                      "email": "weak%d@ruraledu.in",
+                      "password": "%s",
+                      "phoneNumber": "6123456789"
+                    }
+                    """.formatted(weakPwd.hashCode() & 0xfff, weakPwd.hashCode() & 0xfff, weakPwd);
+            mockMvc.perform(post("/auth/teachers")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(weakPwdTeacher))
+                    .andExpect(status().isBadRequest());
+        }
+
+        // 7. Reject class outside Class 1-12 or section outside A-D
+        String badSection = """
+                {
+                  "schoolId": 1,
+                  "className": "Class 13",
+                  "section": "E",
+                  "academicYear": "2026-2027"
+                }
+                """;
+        mockMvc.perform(post("/classes")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badSection))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

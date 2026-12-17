@@ -18,6 +18,7 @@ import {
 import { studentService } from '../services/studentService';
 import { classService } from '../services/classService';
 import { attendanceService } from '../services/attendanceService';
+import { holidayService } from '../services/holidayService';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
 export default function QRAttendance() {
@@ -45,6 +46,7 @@ export default function QRAttendance() {
   const [duplicateWarning, setDuplicateWarning] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [sessionSavedMessage, setSessionSavedMessage] = useState('');
+  const [holidayStatus, setHolidayStatus] = useState(null);
 
   const html5QrCodeRef = useRef(null);
   const qrRegionId = 'reader-container';
@@ -59,7 +61,11 @@ export default function QRAttendance() {
       }
     }
     initClasses();
-  }, []);
+    holidayService
+      .checkDateStatus(selectedDate)
+      .then((res) => setHolidayStatus(res || null))
+      .catch(() => {});
+  }, [selectedDate]);
 
   // Load Class Roster
   useEffect(() => {
@@ -304,6 +310,14 @@ export default function QRAttendance() {
       </div>
 
       {/* Class and Session Control Header */}
+      {holidayStatus?.isNonWorkingDay && (
+        <div className="p-3 bg-purple-50 border border-purple-300 text-purple-900 rounded-xl text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-purple-600 shrink-0" />
+          <span>
+            Holiday / Weekly Off ({holidayStatus.title || holidayStatus.reason}): QR attendance submission is disabled today.
+          </span>
+        </div>
+      )}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-4 text-xs">
         <div>
           <label className="block text-slate-500 font-semibold mb-1">Class</label>
@@ -499,10 +513,10 @@ export default function QRAttendance() {
             <div className="p-3 border-t border-slate-200 bg-slate-50">
               <button
                 onClick={handleFinalSubmit}
-                disabled={isSubmitting || totalStudents === 0}
+                disabled={isSubmitting || totalStudents === 0 || Boolean(holidayStatus?.isNonWorkingDay)}
                 className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow transition disabled:opacity-50"
               >
-                {isSubmitting ? 'Saving Session...' : `Save & Finalize Session (${presentCount} Present)`}
+                {holidayStatus?.isNonWorkingDay ? 'Disabled on Holiday' : isSubmitting ? 'Saving Session...' : `Save & Finalize Session (${presentCount} Present)`}
               </button>
             </div>
           </div>

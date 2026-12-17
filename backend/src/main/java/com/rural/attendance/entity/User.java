@@ -1,6 +1,7 @@
 package com.rural.attendance.entity;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -26,8 +27,26 @@ public class User {
     @Column(nullable = false, length = 20)
     private String role; // ROLE_ADMIN, ROLE_TEACHER
 
-    @Column(name = "phone_number", length = 20)
+    @Column(name = "phone_number", length = 10)
     private String phoneNumber;
+
+    @Column(name = "teacher_code", unique = true, length = 30)
+    private String teacherCode;
+
+    @Column(length = 20)
+    private String gender;
+
+    @Column(length = 120)
+    private String qualification;
+
+    @Column(length = 255)
+    private String address;
+
+    @Column(name = "joining_date")
+    private LocalDate joiningDate;
+
+    @Column(name = "must_change_password", nullable = false)
+    private Boolean mustChangePassword = false;
 
     @Column(nullable = false)
     private Boolean active = true;
@@ -65,6 +84,24 @@ public class User {
 
     public String getPhoneNumber() { return phoneNumber; }
     public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
+
+    public String getTeacherCode() { return teacherCode; }
+    public void setTeacherCode(String teacherCode) { this.teacherCode = teacherCode; }
+
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
+
+    public String getQualification() { return qualification; }
+    public void setQualification(String qualification) { this.qualification = qualification; }
+
+    public String getAddress() { return address; }
+    public void setAddress(String address) { this.address = address; }
+
+    public LocalDate getJoiningDate() { return joiningDate; }
+    public void setJoiningDate(LocalDate joiningDate) { this.joiningDate = joiningDate; }
+
+    public Boolean getMustChangePassword() { return mustChangePassword; }
+    public void setMustChangePassword(Boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; }
 
     public Boolean getActive() { return active; }
     public void setActive(Boolean active) { this.active = active; }
