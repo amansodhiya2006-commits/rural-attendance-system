@@ -10,9 +10,11 @@ import com.rural.attendance.entity.User;
 import com.rural.attendance.exception.BadRequestException;
 import com.rural.attendance.exception.ConflictException;
 import com.rural.attendance.exception.ResourceNotFoundException;
+import com.rural.attendance.entity.AttendanceRecord;
 import com.rural.attendance.repository.AttendanceAuditLogRepository;
 import com.rural.attendance.repository.AttendanceRecordRepository;
 import com.rural.attendance.repository.ClassRepository;
+import com.rural.attendance.repository.GuardianNoticeRepository;
 import com.rural.attendance.repository.LeaveApplicationRepository;
 import com.rural.attendance.repository.StudentRepository;
 import com.rural.attendance.repository.TeacherClassAssignmentRepository;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -40,19 +43,22 @@ public class StudentService {
     private final AttendanceAuditLogRepository auditLogRepository;
     private final AttendanceRecordRepository recordRepository;
     private final LeaveApplicationRepository leaveApplicationRepository;
+    private final GuardianNoticeRepository guardianNoticeRepository;
 
     public StudentService(StudentRepository studentRepository,
                           ClassRepository classRepository,
                           TeacherClassAssignmentRepository assignmentRepository,
                           AttendanceAuditLogRepository auditLogRepository,
                           AttendanceRecordRepository recordRepository,
-                          LeaveApplicationRepository leaveApplicationRepository) {
+                          LeaveApplicationRepository leaveApplicationRepository,
+                          GuardianNoticeRepository guardianNoticeRepository) {
         this.studentRepository = studentRepository;
         this.classRepository = classRepository;
         this.assignmentRepository = assignmentRepository;
         this.auditLogRepository = auditLogRepository;
         this.recordRepository = recordRepository;
         this.leaveApplicationRepository = leaveApplicationRepository;
+        this.guardianNoticeRepository = guardianNoticeRepository;
     }
 
     private void verifyClassAccess(User currentUser, Long classId) {
@@ -65,7 +71,7 @@ public class StudentService {
     }
 
     @Transactional(readOnly = true)
-    public List<StudentDto> searchStudents(Long classId, String query, Boolean activeOnly, User currentUser) {
+    public List<StudentDto> searchStudents(Long classId, String query, Boolean activeOnly, Double threshold, User currentUser) {
         boolean isRestrictedTeacher = currentUser != null && !"ROLE_ADMIN".equals(currentUser.getRole());
         Set<Long> assignedClassIds = Collections.emptySet();
 
@@ -96,7 +102,27 @@ public class StudentService {
                     .collect(Collectors.toList());
         }
 
-        return students.stream().map(this::toDto).collect(Collectors.toList());
+        double cutoff = threshold != null ? threshold : 50.0;
+        Map<Long, List<AttendanceRecord>> recordsByStudent = recordRepository.findAll().stream()
+                .collect(Collectors.groupingBy(r -> r.getStudent().getId()));
+
+        return students.stream().map(s -> {
+            StudentDto dto = toDto(s);
+            List<AttendanceRecord> recs = recordsByStudent.getOrDefault(s.getId(), Collections.emptyList());
+            int total = recs.size();
+            int present = (int) recs.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
+            dto.setTotalSessions(total);
+            dto.setPresentDays(present);
+            if (total > 0) {
+                double pct = Math.round(((double) present / total) * 1000.0) / 10.0;
+                dto.setAttendancePercentage(pct);
+                dto.setBelowThreshold(pct < cutoff);
+            } else {
+                dto.setAttendancePercentage(null);
+                dto.setBelowThreshold(false);
+            }
+            return dto;
+        }).collect(Collectors.toList());
     }
 
     @Transactional(readOnly = true)
@@ -180,6 +206,7 @@ public class StudentService {
         student.setSchoolClass(classEntity);
         student.setGuardianName(request.getGuardianName());
         student.setGuardianPhone(request.getGuardianPhone());
+        student.setGuardianEmail(request.getGuardianEmail() != null && !request.getGuardianEmail().isBlank() ? request.getGuardianEmail().trim() : null);
         student.setActive(true);
 
         // Generate non-sensitive, opaque QR identifier
@@ -213,6 +240,7 @@ public class StudentService {
         student.setSchoolClass(classEntity);
         student.setGuardianName(request.getGuardianName());
         student.setGuardianPhone(request.getGuardianPhone());
+        student.setGuardianEmail(request.getGuardianEmail() != null && !request.getGuardianEmail().isBlank() ? request.getGuardianEmail().trim() : null);
 
         return toDto(studentRepository.save(student));
     }
@@ -236,6 +264,7 @@ public class StudentService {
         auditLogRepository.deleteByStudentId(id);
         recordRepository.deleteByStudentId(id);
         leaveApplicationRepository.deleteByStudentId(id);
+        guardianNoticeRepository.deleteByStudentId(id);
         studentRepository.delete(student);
     }
 
@@ -320,6 +349,7 @@ public class StudentService {
                 student.setSchoolClass(targetClass);
                 student.setGuardianName(row.getGuardianName() != null && !row.getGuardianName().isBlank() ? row.getGuardianName().trim() : null);
                 student.setGuardianPhone(guardianPhone.isEmpty() ? null : guardianPhone);
+                student.setGuardianEmail(row.getGuardianEmail() != null && !row.getGuardianEmail().isBlank() ? row.getGuardianEmail().trim() : null);
                 student.setActive(true);
                 student.setQrCodeUuid("STU-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase());
 
@@ -349,6 +379,7 @@ public class StudentService {
         dto.setQrCodeUuid(s.getQrCodeUuid());
         dto.setGuardianName(s.getGuardianName());
         dto.setGuardianPhone(s.getGuardianPhone());
+        dto.setGuardianEmail(s.getGuardianEmail());
         dto.setActive(s.getActive());
         return dto;
     }

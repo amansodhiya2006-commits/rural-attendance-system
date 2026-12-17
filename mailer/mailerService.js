@@ -98,9 +98,48 @@ async function sendOtpEmail(transporter, { to, otp, userName, expiresInMinutes, 
   return transporter.sendMail(mailOptions);
 }
 
+async function sendNoticeEmail(transporter, { to, subject, studentName, scholarNumber, className, attendancePct, thresholdPct, guardianName, messageText, noticeRef, from }) {
+  if (!to || !messageText) {
+    throw new Error('Recipient email (to) and notice message are required.');
+  }
+  const smtpUser = process.env.SMTP_USER ? process.env.SMTP_USER.trim() : '';
+  const rawFrom = (from || process.env.SMTP_FROM || smtpUser || 'no-reply@ruraledu.in').trim();
+  const formattedFrom = rawFrom.includes('@')
+    ? rawFrom
+    : (smtpUser ? `"${rawFrom.replace(/"/g, '')}" <${smtpUser}>` : rawFrom);
+
+  const esc = (v) => String(v || '').replace(/[<>]/g, '');
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; border: 1px solid #fecaca; border-radius: 10px; overflow: hidden;">
+      <div style="background-color: #b91c1c; color: #ffffff; padding: 18px 24px;">
+        <h2 style="margin: 0; font-size: 18px;">Government Adarsh Rural School</h2>
+        <p style="margin: 4px 0 0; font-size: 12px; color: #fee2e2;">Official Low-Attendance Guardian Alert Pass • Ref: ${esc(noticeRef)}</p>
+      </div>
+      <div style="padding: 22px; color: #1e293b; font-size: 14px; line-height: 1.55;">
+        <p style="margin-top: 0;">Dear <strong>${esc(guardianName || 'Parent / Guardian')}</strong>,</p>
+        <p>This is an official attendance alert for your ward <strong>${esc(studentName)}</strong> (Scholar No: <strong>${esc(scholarNumber)}</strong>, Class: <strong>${esc(className)}</strong>).</p>
+        <div style="margin: 14px 0; padding: 12px 14px; background-color: #fef2f2; border-left: 4px solid #dc2626; border-radius: 6px;">
+          <div><strong>Current Attendance:</strong> ${esc(attendancePct)}% (Required Minimum: ${esc(thresholdPct)}%)</div>
+        </div>
+        <p style="background-color: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; white-space: pre-line;">${esc(messageText)}</p>
+        <p style="font-size: 12px; color: #475569;">Please meet the class teacher or Principal at the earliest to ensure regular attendance.</p>
+      </div>
+    </div>
+  `.trim();
+
+  return transporter.sendMail({
+    from: formattedFrom,
+    to: String(to).trim(),
+    subject: subject || `Low Attendance Notice (${esc(scholarNumber)}) - Government Adarsh Rural School`,
+    text: messageText,
+    html,
+  });
+}
+
 module.exports = {
   isSmtpConfigured,
   createTransporter,
   buildOtpMailPayload,
   sendOtpEmail,
+  sendNoticeEmail,
 };

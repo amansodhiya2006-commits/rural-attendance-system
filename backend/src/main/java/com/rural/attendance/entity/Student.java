@@ -40,6 +40,9 @@ public class Student {
     @Column(name = "guardian_phone", length = 20)
     private String guardianPhone;
 
+    @Column(name = "guardian_email", length = 150)
+    private String guardianEmail;
+
     @Column(nullable = false)
     private Boolean active = true;
 
@@ -85,6 +88,9 @@ public class Student {
 
     public String getGuardianPhone() { return guardianPhone; }
     public void setGuardianPhone(String guardianPhone) { this.guardianPhone = guardianPhone; }
+
+    public String getGuardianEmail() { return guardianEmail; }
+    public void setGuardianEmail(String guardianEmail) { this.guardianEmail = guardianEmail; }
 
     public Boolean getActive() { return active; }
     public void setActive(Boolean active) { this.active = active; }

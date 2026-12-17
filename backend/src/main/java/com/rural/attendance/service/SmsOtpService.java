@@ -144,5 +144,65 @@ public class SmsOtpService {
         }
     }
 
+    public SmsDeliveryResult sendCustomSms(String rawPhone, String smsBody) {
+        if (!isConfigured()) {
+            return new SmsDeliveryResult(
+                    false,
+                    "Twilio SMS credentials are not configured."
+            );
+        }
+        String digits = rawPhone != null ? rawPhone.replaceAll("\\D", "") : "";
+        if (digits.length() > 10 && digits.startsWith("91")) {
+            digits = digits.substring(digits.length() - 10);
+        }
+        if (digits.length() != 10) {
+            return new SmsDeliveryResult(false, "Invalid 10-digit guardian mobile number.");
+        }
+        try {
+            String trimmedSid = accountSid.trim();
+            String endpoint = apiBaseUrl.replaceAll("/+$", "") + "/2010-04-01/Accounts/" + trimmedSid + "/Messages.json";
+            String toE164 = "+91" + digits;
+
+            Map<String, String> formParams = new LinkedHashMap<>();
+            formParams.put("To", toE164);
+            if (StringUtils.hasText(messagingServiceSid)) {
+                formParams.put("MessagingServiceSid", messagingServiceSid.trim());
+            } else {
+                formParams.put("From", fromNumber.trim());
+            }
+            formParams.put("Body", smsBody);
+
+            String encodedBody = formParams.entrySet().stream()
+                    .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
+                            + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                    .collect(Collectors.joining("&"));
+
+            String credentials = trimmedSid + ":" + authToken.trim();
+            String basicAuth = "Basic " + Base64.getEncoder()
+                    .encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
+
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(endpoint))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Authorization", basicAuth)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(encodedBody))
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                return new SmsDeliveryResult(true, "SMS alert delivered via Twilio");
+            }
+            String errMsg = "Twilio returned HTTP " + response.statusCode();
+            try {
+                JsonNode json = objectMapper.readTree(response.body());
+                if (json.has("message")) errMsg = json.path("message").asText();
+            } catch (Exception ignored) {}
+            return new SmsDeliveryResult(false, errMsg);
+        } catch (Exception ex) {
+            return new SmsDeliveryResult(false, "Twilio SMS request failed: " + ex.getMessage());
+        }
+    }
+
     public record SmsDeliveryResult(boolean delivered, String detail) {}
 }

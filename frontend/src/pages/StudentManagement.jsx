@@ -15,12 +15,16 @@ import {
   History,
   Upload,
   FileSpreadsheet,
-  Trash2
+  Trash2,
+  BellRing,
+  Send,
+  AlertTriangle
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { studentService } from '../services/studentService';
 import { classService } from '../services/classService';
 import { attendanceService } from '../services/attendanceService';
+import { noticeService } from '../services/noticeService';
 import { parseCsvText, getCsvField } from '../utils/csvParser';
 import { useAuth } from '../hooks/useAuth';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
@@ -38,6 +42,8 @@ export default function StudentManagement() {
   const [students, setStudents] = useState([]);
   const [classes, setClasses] = useState([]);
   const [selectedClassId, setSelectedClassId] = useState('');
+  const [thresholdFilter, setThresholdFilter] = useState(50);
+  const [onlyBelowThreshold, setOnlyBelowThreshold] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -59,7 +65,18 @@ export default function StudentManagement() {
   const [formClassId, setFormClassId] = useState('');
   const [guardianName, setGuardianName] = useState('');
   const [guardianPhone, setGuardianPhone] = useState('');
+  const [guardianEmail, setGuardianEmail] = useState('');
   const [formError, setFormError] = useState('');
+
+  // Guardian Alert Notice Pass Modal
+  const [noticeStudent, setNoticeStudent] = useState(null);
+  const [noticeChannel, setNoticeChannel] = useState('ALL');
+  const [noticeEmail, setNoticeEmail] = useState('');
+  const [noticePhone, setNoticePhone] = useState('');
+  const [noticeCustomMsg, setNoticeCustomMsg] = useState('');
+  const [sendingNotice, setSendingNotice] = useState(false);
+  const [issuedNoticePass, setIssuedNoticePass] = useState(null);
+  const [noticeError, setNoticeError] = useState('');
 
   // CSV Import Modal State
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
@@ -79,12 +96,18 @@ export default function StudentManagement() {
     setErrorMessage('');
     try {
       const cls = await classService.getAssignedClasses();
-      setClasses(cls || []);
-      if (!isAdmin && (!cls || cls.length === 0)) {
+      const classList = cls || [];
+      setClasses(classList);
+      if (!isAdmin && classList.length === 0) {
         setStudents([]);
         return;
       }
-      const std = await studentService.getStudents(selectedClassId || null, searchQuery);
+      // For teachers with assigned classes, auto-focus first class if not chosen yet, or keep chosen class
+      const effectiveClassId = selectedClassId || (!isAdmin && classList.length === 1 ? String(classList[0].id) : '');
+      if (!selectedClassId && effectiveClassId) {
+        setSelectedClassId(effectiveClassId);
+      }
+      const std = await studentService.getStudents(effectiveClassId || null, searchQuery, null, thresholdFilter);
       setStudents(std || []);
     } catch (err) {
       setErrorMessage(err.message || 'Failed to load students');
@@ -98,7 +121,7 @@ export default function StudentManagement() {
     const handleCacheUpdate = () => loadData();
     window.addEventListener('rural-offline-cache-updated', handleCacheUpdate);
     return () => window.removeEventListener('rural-offline-cache-updated', handleCacheUpdate);
-  }, [selectedClassId, isOnline]);
+  }, [selectedClassId, thresholdFilter, isOnline]);
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -126,6 +149,7 @@ export default function StudentManagement() {
     setFormClassId(classes[0]?.id || '');
     setGuardianName('');
     setGuardianPhone('');
+    setGuardianEmail('');
     setIsFormModalOpen(true);
     setErrorMessage('');
     setFormError('');
@@ -148,6 +172,7 @@ export default function StudentManagement() {
     setFormClassId(s.classId);
     setGuardianName(s.guardianName || '');
     setGuardianPhone(s.guardianPhone || '');
+    setGuardianEmail(s.guardianEmail || '');
     setIsFormModalOpen(true);
     setErrorMessage('');
     setFormError('');
@@ -231,6 +256,7 @@ export default function StudentManagement() {
           classId: Number(formClassId),
           guardianName: guardianName.trim(),
           guardianPhone: guardianPhone.trim(),
+          guardianEmail: guardianEmail.trim(),
         });
         setSuccessMessage('Student details updated successfully.');
       } else {
@@ -242,6 +268,7 @@ export default function StudentManagement() {
           classId: Number(formClassId),
           guardianName: guardianName.trim(),
           guardianPhone: guardianPhone.trim(),
+          guardianEmail: guardianEmail.trim(),
         });
         setSuccessMessage('Student added and QR code generated successfully.');
       }
@@ -356,40 +383,105 @@ export default function StudentManagement() {
       )}
 
       {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-3">
-        <div className="sm:w-64">
-          <select
-            value={selectedClassId}
-            onChange={(e) => setSelectedClassId(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
-          >
-            <option value="">{isAdmin ? 'All Classes' : 'All Assigned Classes'}</option>
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+        {/* Quick Class Filter Pills */}
+        {classes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1 mr-1">
+              <Filter className="w-3.5 h-3.5 text-blue-600" />
+              Class:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedClassId('')}
+              className={`px-3 py-1 rounded-full font-semibold transition ${
+                selectedClassId === ''
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {isAdmin ? 'All Classes' : 'All Assigned Classes'}
+            </button>
             {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.className} - Section {c.section}
-              </option>
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedClassId(String(c.id))}
+                className={`px-3 py-1 rounded-full font-semibold transition ${
+                  String(selectedClassId) === String(c.id)
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {c.className} - {c.section}
+              </button>
             ))}
-          </select>
-        </div>
-
-        <form onSubmit={handleSearch} className="flex-1 flex gap-2">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by student name or scholar number..."
-              className="w-full pl-9 pr-4 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
           </div>
-          <button
-            type="submit"
-            className="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold"
-          >
-            Search
-          </button>
-        </form>
+        )}
+
+        <div className="flex flex-col lg:flex-row gap-3">
+          <div className="sm:w-56">
+            <select
+              value={selectedClassId}
+              onChange={(e) => setSelectedClassId(e.target.value)}
+              className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 font-medium"
+            >
+              <option value="">{isAdmin ? 'All Classes' : 'All Assigned Classes'}</option>
+              {classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.className} - Section {c.section}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs">
+            <label className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+              Threshold (%):
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              value={thresholdFilter}
+              onChange={(e) => setThresholdFilter(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+              className="w-16 px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-slate-800"
+            />
+            <button
+              type="button"
+              onClick={() => setOnlyBelowThreshold((prev) => !prev)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition border ${
+                onlyBelowThreshold
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                  : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>
+                Below {thresholdFilter}% ({students.filter((st) => st.belowThreshold).length})
+              </span>
+            </button>
+          </div>
+
+          <form onSubmit={handleSearch} className="flex-1 flex gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by student name or scholar number..."
+                className="w-full pl-9 pr-4 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-semibold"
+            >
+              Search
+            </button>
+          </form>
+        </div>
       </div>
 
       {/* Students Table */}
@@ -403,6 +495,7 @@ export default function StudentManagement() {
                 <th className="px-5 py-3">Class</th>
                 <th className="px-5 py-3">Roll No</th>
                 <th className="px-5 py-3">Guardian</th>
+                <th className="px-5 py-3 text-center">Attendance %</th>
                 <th className="px-5 py-3 text-center">QR Badge</th>
                 <th className="px-5 py-3">Status</th>
                 <th className="px-5 py-3 text-right">Actions</th>
@@ -411,13 +504,17 @@ export default function StudentManagement() {
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-8 text-center text-slate-400">
+                  <td colSpan={9} className="px-5 py-8 text-center text-slate-400">
                     Loading students...
                   </td>
                 </tr>
-              ) : students.length > 0 ? (
-                students.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50 transition">
+              ) : (() => {
+                const visibleStudents = onlyBelowThreshold
+                  ? students.filter((st) => st.belowThreshold)
+                  : students;
+                return visibleStudents.length > 0 ? (
+                visibleStudents.map((s) => (
+                  <tr key={s.id} className={s.belowThreshold ? 'bg-rose-50/40 hover:bg-rose-50/80 transition' : 'hover:bg-slate-50 transition'}>
                     <td className="px-5 py-3 font-mono font-semibold text-slate-900">
                       {s.admissionNumber}
                     </td>
@@ -427,7 +524,48 @@ export default function StudentManagement() {
                     </td>
                     <td className="px-5 py-3">{s.rollNumber || '-'}</td>
                     <td className="px-5 py-3 text-slate-600">
-                      {s.guardianName ? `${s.guardianName} (${s.guardianPhone || ''})` : '-'}
+                      <div>{s.guardianName ? `${s.guardianName} (${s.guardianPhone || ''})` : '-'}</div>
+                      {s.guardianEmail && (
+                        <div className="text-[10px] text-slate-400 font-mono">{s.guardianEmail}</div>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-center">
+                      {s.totalSessions > 0 ? (
+                        <div className="inline-flex flex-col items-center gap-1">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              s.belowThreshold
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {s.attendancePercentage}% ({s.presentDays}/{s.totalSessions})
+                          </span>
+                          {s.belowThreshold && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNoticeStudent(s);
+                                setNoticeChannel('ALL');
+                                setNoticeEmail(s.guardianEmail || '');
+                                setNoticePhone(s.guardianPhone || '');
+                                setNoticeCustomMsg(
+                                  `Dear ${s.guardianName || 'Parent/Guardian'}, your ward ${s.fullName} (Scholar No: ${s.admissionNumber}, ${s.className} - Sec ${s.section}) currently has ${s.attendancePercentage}% attendance (${s.presentDays}/${s.totalSessions} sessions), which is below the ${thresholdFilter}% threshold. Please contact the Class Teacher / Principal urgently.`
+                                );
+                                setIssuedNoticePass(null);
+                                setNoticeError('');
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold shadow-sm transition"
+                              title="Send Parent Alert / Generate Notice Pass"
+                            >
+                              <BellRing className="w-3 h-3" />
+                              <span>Send Notice Pass</span>
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 text-[11px]">No sessions</span>
+                      )}
                     </td>
                     <td className="px-5 py-3 text-center">
                       <button
@@ -496,11 +634,12 @@ export default function StudentManagement() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={8} className="px-5 py-8 text-center text-slate-400">
+                  <td colSpan={9} className="px-5 py-8 text-center text-slate-400">
                     No students found matching current filters.
                   </td>
                 </tr>
-              )}
+              );
+              })()}
             </tbody>
           </table>
         </div>
@@ -786,6 +925,19 @@ export default function StudentManagement() {
                 </div>
               </div>
 
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Parent / Guardian Email (Optional — for Attendance Notice Alerts)
+                </label>
+                <input
+                  type="email"
+                  value={guardianEmail}
+                  onChange={(e) => setGuardianEmail(e.target.value)}
+                  placeholder="e.g. parent@gmail.com"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                />
+              </div>
+
               <div className="pt-4 flex justify-end gap-2">
                 <button
                   type="button"
@@ -884,6 +1036,7 @@ export default function StudentManagement() {
                             const sectionRaw = getCsvField(row, ['section']);
                             const guardianNameVal = getCsvField(row, ['guardianName', 'guardian_name', 'parentName']);
                             const guardianPhoneVal = getCsvField(row, ['guardianPhone', 'guardian_phone', 'phone', 'mobile']);
+                            const guardianEmailVal = getCsvField(row, ['guardianEmail', 'guardian_email', 'email']);
 
                             let resolvedClassId = classIdRaw ? Number(classIdRaw) : null;
                             if (!resolvedClassId && classNameRaw) {
@@ -905,6 +1058,7 @@ export default function StudentManagement() {
                                 classId: resolvedClassId,
                                 guardianName: guardianNameVal,
                                 guardianPhone: guardianPhoneVal,
+                                guardianEmail: guardianEmailVal,
                               },
                             };
                           });
@@ -1072,6 +1226,171 @@ export default function StudentManagement() {
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{isRemovingStudent ? 'Removing...' : 'Remove Permanently'}</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Guardian Low-Attendance Alert Notice Pass Modal */}
+      {noticeStudent && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div className="px-5 py-3.5 border-b border-slate-100 bg-rose-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BellRing className="w-4 h-4" />
+                <div>
+                  <h4 className="text-sm font-bold">Parent / Guardian Attendance Alert Pass</h4>
+                  <p className="text-[11px] text-rose-100">
+                    {noticeStudent.fullName} ({noticeStudent.admissionNumber}) • {noticeStudent.attendancePercentage}%
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNoticeStudent(null)}
+                className="p-1 rounded-lg hover:bg-rose-700 text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {noticeError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg">{noticeError}</div>
+              )}
+
+              {!issuedNoticePass ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Guardian Mobile (SMS)</label>
+                      <input
+                        type="tel"
+                        value={noticePhone}
+                        onChange={(e) => setNoticePhone(e.target.value)}
+                        placeholder="10-digit mobile number"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Guardian Email (Optional)</label>
+                      <input
+                        type="email"
+                        value={noticeEmail}
+                        onChange={(e) => setNoticeEmail(e.target.value)}
+                        placeholder="parent@gmail.com"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Notice Delivery Mode</label>
+                    <select
+                      value={noticeChannel}
+                      onChange={(e) => setNoticeChannel(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold"
+                    >
+                      <option value="ALL">Send Email/SMS + Frame Printable Notice Pass</option>
+                      <option value="EMAIL">Email Alert + Notice Pass</option>
+                      <option value="SMS">SMS Alert + Notice Pass</option>
+                      <option value="PRINT_PASS">Generate Printable Notice Pass Only</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Notice Message</label>
+                    <textarea
+                      rows={4}
+                      value={noticeCustomMsg}
+                      onChange={(e) => setNoticeCustomMsg(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setNoticeStudent(null)}
+                      className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sendingNotice || !isOnline}
+                      onClick={async () => {
+                        setSendingNotice(true);
+                        setNoticeError('');
+                        try {
+                          const res = await noticeService.sendNotice({
+                            studentId: noticeStudent.id,
+                            thresholdPercentage: thresholdFilter,
+                            periodLabel: 'Overall Attendance Alert',
+                            channel: noticeChannel,
+                            guardianEmail: noticeEmail,
+                            guardianPhone: noticePhone,
+                            customMessage: noticeCustomMsg,
+                          });
+                          setIssuedNoticePass(res);
+                          await loadData();
+                        } catch (err) {
+                          setNoticeError(err.message || 'Failed to send guardian notice');
+                        } finally {
+                          setSendingNotice(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{sendingNotice ? 'Processing...' : 'Send & Frame Notice Pass'}</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl border-2 border-rose-500 bg-rose-50/40 space-y-2">
+                    <div className="flex justify-between items-center border-b border-rose-200 pb-2">
+                      <div>
+                        <h5 className="font-extrabold text-rose-900 text-sm">GOVERNMENT ADARSH RURAL SCHOOL</h5>
+                        <p className="text-[11px] text-rose-700 font-semibold">LOW-ATTENDANCE PARENT / GUARDIAN ALERT PASS</p>
+                      </div>
+                      <span className="font-mono text-[11px] font-bold px-2 py-1 rounded bg-white border border-rose-300 text-rose-800">
+                        {issuedNoticePass.noticeRef}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div><strong>Student:</strong> {issuedNoticePass.studentName}</div>
+                      <div><strong>Scholar No:</strong> {issuedNoticePass.scholarNumber}</div>
+                      <div><strong>Class:</strong> {issuedNoticePass.className} - Sec {issuedNoticePass.section}</div>
+                      <div><strong>Attendance:</strong> <span className="text-red-700 font-bold">{issuedNoticePass.attendancePercentage}%</span> (Min {issuedNoticePass.thresholdPercentage}%)</div>
+                      <div><strong>Guardian:</strong> {issuedNoticePass.guardianName || '-'}</div>
+                      <div><strong>Contact:</strong> {issuedNoticePass.guardianPhone || issuedNoticePass.guardianEmail || '-'}</div>
+                    </div>
+                    <p className="bg-white p-2.5 rounded border border-rose-200 text-slate-800">{issuedNoticePass.messageText}</p>
+                    <div className="text-[11px] text-slate-600">
+                      <strong>Status:</strong> {issuedNoticePass.deliveryStatus} {issuedNoticePass.deliveryDetail ? `(${issuedNoticePass.deliveryDetail})` : ''}
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Notice Pass</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNoticeStudent(null)}
+                      className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

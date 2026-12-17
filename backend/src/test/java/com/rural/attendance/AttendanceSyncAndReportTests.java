@@ -638,4 +638,36 @@ class AttendanceSyncAndReportTests {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    void guardianNotice_shouldCreatePrintablePassAndPersistAlertLog() throws Exception {
+        String teacher1Token = loginAs("teacher1", "teacher123");
+        long studentId = getFirstActiveStudentIdForClass(teacher1Token, 1L);
+
+        String noticePayload = """
+                {
+                  "studentId": %d,
+                  "thresholdPercentage": 50.0,
+                  "periodLabel": "Academic Session 2026-2027",
+                  "channel": "PRINT_PASS",
+                  "guardianEmail": "parent.test@gmail.com",
+                  "guardianPhone": "9811100001",
+                  "customMessage": "Your ward attendance is below 50%%. Please meet class teacher."
+                }
+                """.formatted(studentId);
+
+        mockMvc.perform(post("/notices/send")
+                        .header("Authorization", "Bearer " + teacher1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(noticePayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.noticeRef", notNullValue()))
+                .andExpect(jsonPath("$.data.deliveryStatus").value("PASS_ISSUED"))
+                .andExpect(jsonPath("$.data.guardianEmail").value("parent.test@gmail.com"));
+
+        mockMvc.perform(get("/notices?studentId=" + studentId)
+                        .header("Authorization", "Bearer " + teacher1Token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()", greaterThanOrEqualTo(1)));
+    }
 }

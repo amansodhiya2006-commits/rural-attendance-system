@@ -34,6 +34,10 @@ public class CreateStudentRequest {
     @Pattern(regexp = "^$|^(\\+91[\\-\\s]?)?[6-9]\\d{9}$", message = "Guardian phone must be a valid 10-digit mobile number")
     private String guardianPhone;
 
+    @jakarta.validation.constraints.Email(message = "Guardian email must be a valid email address")
+    @Size(max = 150, message = "Guardian email must be under 150 characters")
+    private String guardianEmail;
+
     public CreateStudentRequest() {}
 
     public String getAdmissionNumber() { return admissionNumber; }
@@ -59,4 +63,7 @@ public class CreateStudentRequest {
 
     public String getGuardianPhone() { return guardianPhone; }
     public void setGuardianPhone(String guardianPhone) { this.guardianPhone = guardianPhone; }
+
+    public String getGuardianEmail() { return guardianEmail; }
+    public void setGuardianEmail(String guardianEmail) { this.guardianEmail = guardianEmail; }
 }

@@ -83,5 +83,36 @@ public class EmailOtpService {
         }
     }
 
+    public EmailDeliveryResult sendNoticeEmail(Map<String, Object> payload) {
+        if (!mailerEnabled || mailerUrl == null || mailerUrl.isBlank()) {
+            return new EmailDeliveryResult(false, "Nodemailer service is disabled.");
+        }
+        try {
+            String endpoint = mailerUrl.replaceAll("/+$", "") + "/send-notice";
+            HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
+                    .uri(URI.create(endpoint))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload)));
+
+            if (mailerSecret != null && !mailerSecret.isBlank()) {
+                reqBuilder.header("x-mailer-secret", mailerSecret);
+            }
+
+            HttpResponse<String> response = httpClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                return new EmailDeliveryResult(true, "Notice email dispatched via Nodemailer SMTP");
+            }
+            String errMsg = "Mailer returned HTTP " + response.statusCode();
+            try {
+                JsonNode json = objectMapper.readTree(response.body());
+                if (json.has("message")) errMsg = json.path("message").asText();
+            } catch (Exception ignored) {}
+            return new EmailDeliveryResult(false, errMsg);
+        } catch (Exception ex) {
+            return new EmailDeliveryResult(false, "Nodemailer service unreachable: " + ex.getMessage());
+        }
+    }
+
     public record EmailDeliveryResult(boolean delivered, String detail) {}
 }

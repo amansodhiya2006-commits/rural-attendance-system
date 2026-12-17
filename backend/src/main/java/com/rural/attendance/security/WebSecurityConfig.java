@@ -68,6 +68,7 @@ public class WebSecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/students/**", "/api/students/**").hasAnyRole("ADMIN", "TEACHER")
                 .requestMatchers("/attendance/**", "/api/attendance/**").hasAnyRole("ADMIN", "TEACHER")
                 .requestMatchers("/leaves/**", "/api/leaves/**").hasAnyRole("ADMIN", "TEACHER")
+                .requestMatchers("/notices/**", "/api/notices/**").hasAnyRole("ADMIN", "TEACHER")
                 .requestMatchers("/sync/**", "/api/sync/**").hasAnyRole("ADMIN", "TEACHER")
                 .requestMatchers("/reports/**", "/api/reports/**").hasAnyRole("ADMIN", "TEACHER")
                 .requestMatchers("/dashboard/**", "/api/dashboard/**").hasAnyRole("ADMIN", "TEACHER")

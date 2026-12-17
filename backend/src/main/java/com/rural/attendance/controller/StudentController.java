@@ -31,9 +31,10 @@ public class StudentController {
     public ResponseEntity<ApiResponse<List<StudentDto>>> getStudents(
             @RequestParam(required = false) Long classId,
             @RequestParam(required = false) String query,
-            @RequestParam(required = false) Boolean activeOnly) {
+            @RequestParam(required = false) Boolean activeOnly,
+            @RequestParam(required = false, defaultValue = "50.0") Double threshold) {
         User currentUser = authService.getCurrentAuthenticatedUser();
-        List<StudentDto> students = studentService.searchStudents(classId, query, activeOnly, currentUser);
+        List<StudentDto> students = studentService.searchStudents(classId, query, activeOnly, threshold, currentUser);
         return ResponseEntity.ok(ApiResponse.ok(students));
     }
 

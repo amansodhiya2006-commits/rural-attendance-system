@@ -26,6 +26,7 @@ public class StudentImportRequest {
         private String section;
         private String guardianName;
         private String guardianPhone;
+        private String guardianEmail;
 
         public StudentCsvRowDto() {}
 
@@ -58,5 +59,8 @@ public class StudentImportRequest {
 
         public String getGuardianPhone() { return guardianPhone; }
         public void setGuardianPhone(String guardianPhone) { this.guardianPhone = guardianPhone; }
+
+        public String getGuardianEmail() { return guardianEmail; }
+        public void setGuardianEmail(String guardianEmail) { this.guardianEmail = guardianEmail; }
     }
 }

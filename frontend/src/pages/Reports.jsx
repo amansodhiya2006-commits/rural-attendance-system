@@ -11,10 +11,16 @@ import {
   CheckCircle,
   XCircle,
   Clock,
-  Filter
+  Filter,
+  BellRing,
+  Send,
+  Mail,
+  MessageSquare,
+  X
 } from 'lucide-react';
 import { classService } from '../services/classService';
 import { reportService } from '../services/reportService';
+import { noticeService } from '../services/noticeService';
 import { exportDailyReportToPdf, exportMonthlyReportToPdf } from '../utils/exportPdf';
 import { exportDailyReportToExcel, exportMonthlyReportToExcel } from '../utils/exportExcel';
 import StatusBadge from '../components/common/StatusBadge';
@@ -76,6 +82,16 @@ export default function Reports() {
   const [monthlyReport, setMonthlyReport] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  // Guardian Alert Notice Pass Modal
+  const [noticeStudent, setNoticeStudent] = useState(null);
+  const [noticeChannel, setNoticeChannel] = useState('ALL');
+  const [noticeEmail, setNoticeEmail] = useState('');
+  const [noticePhone, setNoticePhone] = useState('');
+  const [noticeCustomMsg, setNoticeCustomMsg] = useState('');
+  const [sendingNotice, setSendingNotice] = useState(false);
+  const [issuedNoticePass, setIssuedNoticePass] = useState(null);
+  const [noticeError, setNoticeError] = useState('');
 
   useEffect(() => {
     async function initClasses() {
@@ -556,10 +572,31 @@ export default function Reports() {
                       </td>
                       <td className="px-5 py-3 text-right">
                         {s.belowThreshold ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-bold">
-                            <AlertTriangle className="w-3 h-3 text-red-600" />
-                            <span>Below {monthlyReport.thresholdPercentage}%</span>
-                          </span>
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-bold">
+                              <AlertTriangle className="w-3 h-3 text-red-600" />
+                              <span>Below {monthlyReport.thresholdPercentage}%</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNoticeStudent(s);
+                                setNoticeChannel('ALL');
+                                setNoticeEmail('');
+                                setNoticePhone('');
+                                setNoticeCustomMsg(
+                                  `Dear Parent/Guardian, your ward ${s.fullName} (Scholar No: ${s.admissionNumber}, ${monthlyReport.className} - Sec ${monthlyReport.section}) currently has ${s.attendancePercentage}% attendance, which is below the ${monthlyReport.thresholdPercentage}% requirement. Please meet the class teacher / Principal urgently.`
+                                );
+                                setIssuedNoticePass(null);
+                                setNoticeError('');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shadow-sm transition"
+                              title="Send Alert / Frame Guardian Notice Pass"
+                            >
+                              <BellRing className="w-3 h-3" />
+                              <span>Notice Pass</span>
+                            </button>
+                          </div>
                         ) : (
                           <span className="text-emerald-700 font-semibold text-[11px]">Normal</span>
                         )}
@@ -568,6 +605,174 @@ export default function Reports() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Guardian Low-Attendance Alert Notice Pass Modal */}
+      {noticeStudent && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div className="px-5 py-3.5 border-b border-slate-100 bg-rose-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BellRing className="w-4 h-4" />
+                <div>
+                  <h4 className="text-sm font-bold">Parent / Guardian Attendance Alert Pass</h4>
+                  <p className="text-[11px] text-rose-100">
+                    {noticeStudent.fullName} ({noticeStudent.admissionNumber}) • {noticeStudent.attendancePercentage}%
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNoticeStudent(null)}
+                className="p-1 rounded-lg hover:bg-rose-700 text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {noticeError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg">{noticeError}</div>
+              )}
+
+              {!issuedNoticePass ? (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Guardian Mobile (SMS)</label>
+                      <input
+                        type="tel"
+                        value={noticePhone}
+                        onChange={(e) => setNoticePhone(e.target.value)}
+                        placeholder="Student's saved phone or enter 10-digit"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Guardian Email (Optional)</label>
+                      <input
+                        type="email"
+                        value={noticeEmail}
+                        onChange={(e) => setNoticeEmail(e.target.value)}
+                        placeholder="parent@gmail.com"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Notice Delivery Mode</label>
+                    <select
+                      value={noticeChannel}
+                      onChange={(e) => setNoticeChannel(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 font-semibold"
+                    >
+                      <option value="ALL">Send Email/SMS + Frame Printable Notice Pass</option>
+                      <option value="EMAIL">Email Alert + Notice Pass</option>
+                      <option value="SMS">SMS Alert + Notice Pass</option>
+                      <option value="PRINT_PASS">Generate Printable Notice Pass Only</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Notice Message</label>
+                    <textarea
+                      rows={4}
+                      value={noticeCustomMsg}
+                      onChange={(e) => setNoticeCustomMsg(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setNoticeStudent(null)}
+                      className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sendingNotice}
+                      onClick={async () => {
+                        setSendingNotice(true);
+                        setNoticeError('');
+                        try {
+                          const periodLbl =
+                            reportType === 'SESSION'
+                              ? `Session ${monthlyReport.academicYear || academicYear}`
+                              : `${monthlyReport.month}/${monthlyReport.year}`;
+                          const res = await noticeService.sendNotice({
+                            studentId: noticeStudent.studentId,
+                            thresholdPercentage: monthlyReport.thresholdPercentage || 50.0,
+                            periodLabel: periodLbl,
+                            channel: noticeChannel,
+                            guardianEmail: noticeEmail,
+                            guardianPhone: noticePhone,
+                            customMessage: noticeCustomMsg,
+                          });
+                          setIssuedNoticePass(res);
+                        } catch (err) {
+                          setNoticeError(err.message || 'Failed to issue guardian notice');
+                        } finally {
+                          setSendingNotice(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{sendingNotice ? 'Processing...' : 'Send & Generate Notice Pass'}</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl border-2 border-rose-500 bg-rose-50/40 space-y-2">
+                    <div className="flex justify-between items-center border-b border-rose-200 pb-2">
+                      <div>
+                        <h5 className="font-extrabold text-rose-900 text-sm">GOVERNMENT ADARSH RURAL SCHOOL</h5>
+                        <p className="text-[11px] text-rose-700 font-semibold">LOW-ATTENDANCE PARENT / GUARDIAN ALERT PASS</p>
+                      </div>
+                      <span className="font-mono text-[11px] font-bold px-2 py-1 rounded bg-white border border-rose-300 text-rose-800">
+                        {issuedNoticePass.noticeRef}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div><strong>Student:</strong> {issuedNoticePass.studentName}</div>
+                      <div><strong>Scholar No:</strong> {issuedNoticePass.scholarNumber}</div>
+                      <div><strong>Class:</strong> {issuedNoticePass.className} - Sec {issuedNoticePass.section}</div>
+                      <div><strong>Attendance:</strong> <span className="text-red-700 font-bold">{issuedNoticePass.attendancePercentage}%</span> (Min {issuedNoticePass.thresholdPercentage}%)</div>
+                      <div><strong>Guardian:</strong> {issuedNoticePass.guardianName || '-'}</div>
+                      <div><strong>Contact:</strong> {issuedNoticePass.guardianPhone || issuedNoticePass.guardianEmail || '-'}</div>
+                    </div>
+                    <p className="bg-white p-2.5 rounded border border-rose-200 text-slate-800">{issuedNoticePass.messageText}</p>
+                    <div className="text-[11px] text-slate-600">
+                      <strong>Status:</strong> {issuedNoticePass.deliveryStatus} {issuedNoticePass.deliveryDetail ? `(${issuedNoticePass.deliveryDetail})` : ''}
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Notice Pass</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNoticeStudent(null)}
+                      className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

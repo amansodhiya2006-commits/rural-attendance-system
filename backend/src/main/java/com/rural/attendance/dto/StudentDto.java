@@ -15,7 +15,12 @@ public class StudentDto {
     private String qrCodeUuid;
     private String guardianName;
     private String guardianPhone;
+    private String guardianEmail;
     private Boolean active;
+    private Double attendancePercentage;
+    private Integer totalSessions;
+    private Integer presentDays;
+    private Boolean belowThreshold;
 
     public StudentDto() {}
 
@@ -55,6 +60,21 @@ public class StudentDto {
     public String getGuardianPhone() { return guardianPhone; }
     public void setGuardianPhone(String guardianPhone) { this.guardianPhone = guardianPhone; }
 
+    public String getGuardianEmail() { return guardianEmail; }
+    public void setGuardianEmail(String guardianEmail) { this.guardianEmail = guardianEmail; }
+
     public Boolean getActive() { return active; }
     public void setActive(Boolean active) { this.active = active; }
+
+    public Double getAttendancePercentage() { return attendancePercentage; }
+    public void setAttendancePercentage(Double attendancePercentage) { this.attendancePercentage = attendancePercentage; }
+
+    public Integer getTotalSessions() { return totalSessions; }
+    public void setTotalSessions(Integer totalSessions) { this.totalSessions = totalSessions; }
+
+    public Integer getPresentDays() { return presentDays; }
+    public void setPresentDays(Integer presentDays) { this.presentDays = presentDays; }
+
+    public Boolean getBelowThreshold() { return belowThreshold; }
+    public void setBelowThreshold(Boolean belowThreshold) { this.belowThreshold = belowThreshold; }
 }

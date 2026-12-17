@@ -10,13 +10,14 @@ import {
 } from '../offline/offlineStorage';
 
 export const studentService = {
-  async getStudents(classId = null, query = '', activeOnly = null) {
+  async getStudents(classId = null, query = '', activeOnly = null, threshold = 50.0) {
     if (navigator.onLine) {
       try {
         let url = '/students?';
         if (classId) url += `classId=${classId}&`;
         if (query) url += `query=${encodeURIComponent(query)}&`;
         if (activeOnly !== null) url += `activeOnly=${activeOnly}&`;
+        if (threshold !== null && threshold !== undefined) url += `threshold=${threshold}&`;
         const res = await api.get(url);
         if (res.data) {
           if (!classId && !query && activeOnly === true) {
