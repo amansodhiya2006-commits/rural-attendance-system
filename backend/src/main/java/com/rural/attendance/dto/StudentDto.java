@@ -12,6 +12,7 @@ public class StudentDto {
     private String gender;
     private LocalDate dateOfBirth;
     private String photoData;
+    private String aadhaarMasked;
     private String rollNumber;
     private Long classId;
     private String className;
@@ -61,6 +62,9 @@ public class StudentDto {
 
     public String getPhotoData() { return photoData; }
     public void setPhotoData(String photoData) { this.photoData = photoData; }
+
+    public String getAadhaarMasked() { return aadhaarMasked; }
+    public void setAadhaarMasked(String aadhaarMasked) { this.aadhaarMasked = aadhaarMasked; }
 
     public String getRollNumber() { return rollNumber; }
     public void setRollNumber(String rollNumber) { this.rollNumber = rollNumber; }

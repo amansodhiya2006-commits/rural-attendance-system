@@ -51,6 +51,16 @@ public class StudentController {
         return ResponseEntity.ok(ApiResponse.ok("Next scholar number generated", studentService.generateNextScholarNumber()));
     }
 
+    @GetMapping("/next-student-code")
+    public ResponseEntity<ApiResponse<String>> getNextStudentCode() {
+        return ResponseEntity.ok(ApiResponse.ok("Next student ID generated", studentService.generateNextUniqueStudentCode()));
+    }
+
+    @GetMapping("/next-roll-number")
+    public ResponseEntity<ApiResponse<String>> getNextRollNumber(@RequestParam Long classId) {
+        return ResponseEntity.ok(ApiResponse.ok("Next roll number generated", studentService.generateNextRollNumber(classId)));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<StudentDto>> getStudentById(@PathVariable Long id) {
         User currentUser = authService.getCurrentAuthenticatedUser();

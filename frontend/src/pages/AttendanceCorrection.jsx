@@ -7,11 +7,13 @@ import {
   X,
   Clock,
   CheckCircle2,
-  XCircle
+  XCircle,
+  Calendar
 } from 'lucide-react';
 import { classService } from '../services/classService';
 import { reportService } from '../services/reportService';
 import { attendanceService } from '../services/attendanceService';
+import { holidayService } from '../services/holidayService';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import StatusBadge from '../components/common/StatusBadge';
@@ -37,6 +39,12 @@ export default function AttendanceCorrection() {
   const [selectedPeriod, setSelectedPeriod] = useState('');
   const todayStr = new Date().toLocaleDateString('en-CA');
   const isPastDateForTeacher = !isAdmin && selectedDate < todayStr;
+  const isBeyond72Hours = (() => {
+    if (!selectedDate) return false;
+    const selTs = new Date(`${selectedDate}T00:00:00`).getTime();
+    return !Number.isNaN(selTs) && (Date.now() - selTs) > 72 * 60 * 60 * 1000;
+  })();
+  const [holidayStatus, setHolidayStatus] = useState(null);
   const [correctionRequests, setCorrectionRequests] = useState([]);
   const [reviewingReqId, setReviewingReqId] = useState(null);
 
@@ -102,13 +110,17 @@ export default function AttendanceCorrection() {
     }
   };
 
-  const fetchRecords = async (periodOverride = selectedPeriod) => {
+  const fetchRecords = async () => {
     if (!selectedClassId) return;
     setIsLoading(true);
     setErrorMessage('');
     try {
-      const data = await reportService.getDailyReport(selectedClassId, selectedDate, periodOverride);
+      const [data, hol] = await Promise.all([
+        reportService.getDailyReport(selectedClassId, selectedDate, 'DAILY'),
+        holidayService.checkDateStatus(selectedDate).catch(() => null),
+      ]);
       setDailyReport(data);
+      setHolidayStatus(hol);
     } catch (err) {
       setErrorMessage(err.message || 'Failed to load attendance records for selected date');
       setDailyReport(null);
@@ -243,7 +255,7 @@ export default function AttendanceCorrection() {
         </div>
 
         <div className="w-full sm:w-auto flex-1">
-          <label className="block text-slate-500 font-semibold mb-1">Session Date</label>
+          <label className="block text-slate-500 font-semibold mb-1">Attendance Date (72h Edit Window)</label>
           <input
             type="date"
             value={selectedDate}
@@ -252,36 +264,9 @@ export default function AttendanceCorrection() {
           />
         </div>
 
-        <div className="w-full sm:w-auto flex-1">
-          <label className="block text-slate-500 font-semibold mb-1">Period / Session Slot</label>
-          <select
-            value={selectedPeriod}
-            onChange={(e) => setSelectedPeriod(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold text-slate-800"
-          >
-            <option value="">
-              Auto (First Recorded{dailyReport?.period ? `: ${PERIOD_LABELS[dailyReport.period] || dailyReport.period}` : ''})
-            </option>
-            {Array.from(
-              new Set([
-                ...STANDARD_PERIODS,
-                ...(dailyReport?.availableSessions || []).map((s) => s.period).filter(Boolean),
-              ])
-            ).map((p) => {
-              const recorded = (dailyReport?.availableSessions || []).find((s) => s.period === p);
-              const label = PERIOD_LABELS[p] || p;
-              return (
-                <option key={p} value={p}>
-                  {label}{recorded ? ' ✓ (Recorded)' : ''}
-                </option>
-              );
-            })}
-          </select>
-        </div>
-
         <div className="self-end pt-2 sm:pt-0">
           <button
-            onClick={() => fetchRecords(selectedPeriod)}
+            onClick={() => fetchRecords()}
             className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white font-semibold rounded-lg shadow-sm"
           >
             Refresh
@@ -289,30 +274,26 @@ export default function AttendanceCorrection() {
         </div>
       </div>
 
-      {/* Quick Session Switcher when sessions exist on this date */}
-      {dailyReport?.availableSessions && dailyReport.availableSessions.length > 0 && (
-        <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-semibold text-blue-900">
-            Recorded sessions on {selectedDate}:
+      {holidayStatus?.isNonWorkingDay && (
+        <div className="p-4 bg-purple-50 dark:bg-purple-900/30 border-2 border-purple-300 dark:border-purple-700 text-purple-900 dark:text-purple-100 text-xs rounded-xl flex items-start gap-3">
+          <Calendar className="w-5 h-5 text-purple-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold text-sm">
+              Holiday / Non-Working Day: {holidayStatus.title || holidayStatus.reason || 'School Closed'}
+            </p>
+            <p className="mt-0.5">
+              This date ({selectedDate}) is marked as a Holiday / Weekly Off and is excluded from reports.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isBeyond72Hours && (
+        <div className="p-3 bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-lg flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            This date ({selectedDate}) is older than 72 hours. Past attendance editing is locked after 72 hours.
           </span>
-          {dailyReport.availableSessions.map((sess) => {
-            const isActive = Number(dailyReport.sessionId) === Number(sess.sessionId);
-            return (
-              <button
-                key={sess.sessionId}
-                type="button"
-                onClick={() => setSelectedPeriod(sess.period)}
-                className={`px-3 py-1 rounded-lg font-semibold border transition ${
-                  isActive
-                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                    : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-100'
-                }`}
-              >
-                {PERIOD_LABELS[sess.period] || sess.period}
-                {sess.sessionName ? ` — ${sess.sessionName}` : ''}
-              </button>
-            );
-          })}
         </div>
       )}
 
@@ -388,9 +369,13 @@ export default function AttendanceCorrection() {
                     <td className="px-5 py-3 text-right">
                       <button
                         onClick={() => openCorrectionModal(r)}
-                        disabled={!r.recordId && !r.clientOperationId}
+                        disabled={(!r.recordId && !r.clientOperationId) || isBeyond72Hours || Boolean(holidayStatus?.isNonWorkingDay)}
                         title={
-                          !r.recordId && !r.clientOperationId
+                          isBeyond72Hours
+                            ? 'Attendance older than 72 hours cannot be modified'
+                            : holidayStatus?.isNonWorkingDay
+                            ? 'Cannot modify attendance on a Holiday / Non-Working Day'
+                            : !r.recordId && !r.clientOperationId
                             ? 'Record attendance in Take Attendance first'
                             : 'Correct student attendance'
                         }
@@ -439,9 +424,9 @@ export default function AttendanceCorrection() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-bold text-slate-900 dark:text-slate-100">{req.studentName}</span>
-                    <span className="font-mono text-[11px] text-slate-500">({req.admissionNumber})</span>
+                    <span className="font-mono text-[11px] text-slate-500">({req.admissionNumber || req.scholarNumber})</span>
                     <span className="text-blue-700 font-semibold">{req.className} - {req.section}</span>
-                    <span className="font-mono text-[11px] bg-slate-100 px-2 py-0.5 rounded">{req.sessionDate}</span>
+                    <span className="font-mono text-[11px] bg-slate-100 px-2 py-0.5 rounded">{req.sessionDate || req.attendanceDate}</span>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                         req.status === 'APPROVED'
@@ -455,8 +440,8 @@ export default function AttendanceCorrection() {
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-1">
-                    Change: <span className="font-semibold text-red-600">{req.requestedFromStatus}</span> →{' '}
-                    <span className="font-semibold text-emerald-600">{req.requestedToStatus}</span> • Reason: &ldquo;{req.changeReason}&rdquo;
+                    Change: <span className="font-semibold text-red-600">{req.requestedFromStatus || req.currentStatus}</span> →{' '}
+                    <span className="font-semibold text-emerald-600">{req.requestedToStatus || req.requestedStatus}</span> • Reason: &ldquo;{req.changeReason || req.reason}&rdquo;
                   </p>
                   <p className="text-[10px] text-slate-400 mt-0.5">
                     Requested by {req.requestedByName}{req.reviewedByName ? ` • Reviewed by ${req.reviewedByName}` : ''}
@@ -570,14 +555,14 @@ export default function AttendanceCorrection() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setNewStatus('LATE')}
+                    onClick={() => setNewStatus('HALF_DAY')}
                     className={`py-2 rounded-lg font-bold border transition ${
-                      newStatus === 'LATE'
-                        ? 'bg-purple-600 text-white border-purple-600 shadow'
-                        : 'bg-purple-50 text-purple-800 border-purple-200'
+                      newStatus === 'HALF_DAY'
+                        ? 'bg-sky-600 text-white border-sky-600 shadow'
+                        : 'bg-sky-50 text-sky-800 border-sky-200'
                     }`}
                   >
-                    Late
+                    Half Day
                   </button>
                 </div>
               </div>

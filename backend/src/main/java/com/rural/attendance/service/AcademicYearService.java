@@ -8,6 +8,7 @@ import com.rural.attendance.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -53,7 +54,14 @@ public class AcademicYearService {
         year.setYearCode(code);
         year.setStartDate(req.getStartDate());
         year.setEndDate(req.getEndDate());
-        year.setIsActive(Boolean.TRUE.equals(req.getIsActive()));
+        if (Boolean.TRUE.equals(req.getIsActive())) {
+            if (req.getEndDate().isBefore(LocalDate.now())) {
+                throw new BadRequestException("Past academic session (" + code + ") cannot be set as active; only current or future sessions can be activated.");
+            }
+            year.setIsActive(true);
+        } else {
+            year.setIsActive(false);
+        }
         AcademicYear saved = academicYearRepository.save(year);
         if (Boolean.TRUE.equals(saved.getIsActive())) {
             setActiveAcademicYear(saved.getId());
@@ -65,6 +73,9 @@ public class AcademicYearService {
     public AcademicYear setActiveAcademicYear(Long id) {
         AcademicYear target = academicYearRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Academic year not found with id: " + id));
+        if (target.getEndDate() != null && target.getEndDate().isBefore(LocalDate.now())) {
+            throw new BadRequestException("Past academic session (" + target.getYearCode() + ") cannot be set as active; only current or future academic sessions can be activated.");
+        }
         List<AcademicYear> all = academicYearRepository.findAll();
         for (AcademicYear y : all) {
             y.setIsActive(y.getId().equals(id));

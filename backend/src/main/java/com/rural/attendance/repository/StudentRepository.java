@@ -16,7 +16,12 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
     Optional<Student> findByQrCodeUuid(String qrCodeUuid);
     Optional<Student> findByAdmissionNumber(String admissionNumber);
     boolean existsByAdmissionNumber(String admissionNumber);
+    boolean existsByStudentCode(String studentCode);
     boolean existsByQrCodeUuid(String qrCodeUuid);
+    boolean existsByGuardianPhone(String guardianPhone);
+    boolean existsByGuardianPhoneAndIdNot(String guardianPhone, Long id);
+    boolean existsByAadhaarHash(String aadhaarHash);
+    boolean existsByAadhaarHashAndIdNot(String aadhaarHash, Long id);
     boolean existsBySchoolClassIdAndRollNumber(Long classId, String rollNumber);
     boolean existsBySchoolClassIdAndRollNumberAndIdNot(Long classId, String rollNumber, Long id);
     long countBySchoolClassIdAndActive(Long classId, Boolean active);

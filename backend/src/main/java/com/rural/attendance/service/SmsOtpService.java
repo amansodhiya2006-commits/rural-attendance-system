@@ -152,8 +152,13 @@ public class SmsOtpService {
             );
         }
         String digits = rawPhone != null ? rawPhone.replaceAll("\\D", "") : "";
-        if (!digits.matches("^[7-9]\\d{9}$")) {
-            return new SmsDeliveryResult(false, "Guardian mobile number must be exactly 10 digits starting with 7, 8, or 9.");
+        if (digits.length() == 12 && digits.startsWith("91")) {
+            digits = digits.substring(2);
+        } else if (digits.length() == 11 && digits.startsWith("0")) {
+            digits = digits.substring(1);
+        }
+        if (!digits.matches("^[6-9]\\d{9}$")) {
+            return new SmsDeliveryResult(false, "Guardian mobile number must be exactly 10 digits starting with 6, 7, 8, or 9.");
         }
         try {
             String trimmedSid = accountSid.trim();

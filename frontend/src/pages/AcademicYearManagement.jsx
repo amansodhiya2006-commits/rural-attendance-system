@@ -154,7 +154,9 @@ export default function AcademicYearManagement() {
           </div>
 
           <div className="space-y-2">
-            {years.map((y) => (
+            {years.map((y) => {
+              const isPastSession = y.endDate && y.endDate < new Date().toLocaleDateString('en-CA');
+              return (
               <div
                 key={y.id}
                 className="p-3 rounded-xl border border-slate-200 flex items-center justify-between bg-slate-50/70"
@@ -167,6 +169,11 @@ export default function AcademicYearManagement() {
                         ACTIVE
                       </span>
                     )}
+                    {isPastSession && (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-semibold">
+                        PAST
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11px] text-slate-500 font-mono">
                     {y.startDate} → {y.endDate}
@@ -175,14 +182,17 @@ export default function AcademicYearManagement() {
                 {!y.isActive && (
                   <button
                     type="button"
+                    disabled={isPastSession}
                     onClick={() => handleActivate(y)}
-                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px]"
+                    title={isPastSession ? 'Past academic sessions cannot be set as active' : 'Activate this academic session'}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    Set Active
+                    {isPastSession ? 'Past Session' : 'Set Active'}
                   </button>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
 
           <form onSubmit={handleCreateYear} className="pt-3 border-t border-slate-100 space-y-3">

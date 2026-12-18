@@ -207,8 +207,8 @@ export default function ManualAttendance() {
   const presentCount = Object.values(attendanceMap).filter((v) => v.status === 'PRESENT').length;
   const absentCount = Object.values(attendanceMap).filter((v) => v.status === 'ABSENT').length;
   const leaveCount = Object.values(attendanceMap).filter((v) => v.status === 'LEAVE').length;
-  const lateCount = Object.values(attendanceMap).filter((v) => v.status === 'LATE').length;
-  const attendancePercentage = totalStudents > 0 ? Math.round(((presentCount + lateCount) / totalStudents) * 100) : 0;
+  const halfDayCount = Object.values(attendanceMap).filter((v) => v.status === 'HALF_DAY').length;
+  const attendancePercentage = totalStudents > 0 ? Math.min(100, Math.round(((presentCount + 0.5 * halfDayCount) / totalStudents) * 100)) : 0;
 
   const filteredStudents = students.filter(
     (s) =>
@@ -234,8 +234,7 @@ export default function ManualAttendance() {
               {className} - Section {section} Manual Attendance
             </h2>
             <p className="text-xs text-slate-500">
-              Date: <span className="font-semibold text-slate-700">{attendanceDate}</span> • Slot:{' '}
-              <span className="font-semibold text-slate-700">{period}</span>
+              Date: <span className="font-semibold text-slate-700">{attendanceDate}</span> • Full Day Attendance (1 Entry / Student / Day)
             </p>
           </div>
         </div>
@@ -298,8 +297,8 @@ export default function ManualAttendance() {
           <div className="text-[11px] text-slate-500 font-medium">On Leave</div>
         </div>
         <div className="p-2 border-r border-slate-100 dark:border-slate-800">
-          <div className="text-lg font-extrabold text-purple-600">{lateCount}</div>
-          <div className="text-[11px] text-slate-500 font-medium">Late</div>
+          <div className="text-lg font-extrabold text-sky-600">{halfDayCount}</div>
+          <div className="text-[11px] text-slate-500 font-medium">Half Day (AM/PM)</div>
         </div>
         <div className="col-span-2 sm:col-span-1 p-2">
           <div className="text-lg font-extrabold text-blue-600">{attendancePercentage}%</div>
@@ -462,15 +461,15 @@ export default function ManualAttendance() {
 
                     <button
                       type="button"
-                      onClick={() => handleStatusChange(s.id, 'LATE')}
+                      onClick={() => handleStatusChange(s.id, 'HALF_DAY')}
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 ${
-                        currentStatus === 'LATE'
-                          ? 'bg-purple-600 text-white shadow-sm ring-2 ring-purple-300'
-                          : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
+                        currentStatus === 'HALF_DAY'
+                          ? 'bg-sky-600 text-white shadow-sm ring-2 ring-sky-300'
+                          : 'bg-sky-50 text-sky-800 hover:bg-sky-100'
                       }`}
                     >
                       <Clock className="w-3.5 h-3.5" />
-                      <span>Late</span>
+                      <span>Half Day</span>
                     </button>
                   </div>
                 </div>

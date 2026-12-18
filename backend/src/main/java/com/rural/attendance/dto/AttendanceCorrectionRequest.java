@@ -9,8 +9,8 @@ public class AttendanceCorrectionRequest {
     @NotNull(message = "Attendance record ID is required")
     private Long recordId;
 
-    @NotBlank(message = "New status is required (PRESENT, ABSENT, LEAVE)")
-    @Pattern(regexp = "^(PRESENT|ABSENT|LEAVE)$", message = "Status must be PRESENT, ABSENT, or LEAVE")
+    @NotBlank(message = "New status is required (PRESENT, ABSENT, LEAVE, HALF_DAY)")
+    @Pattern(regexp = "^(PRESENT|ABSENT|LEAVE|HALF_DAY)$", message = "Status must be PRESENT, ABSENT, LEAVE, or HALF_DAY")
     private String newStatus;
 
     @NotBlank(message = "Change reason is required")

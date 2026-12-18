@@ -28,8 +28,10 @@ import PasswordStrengthMeter from '../components/common/PasswordStrengthMeter';
 import {
   SCHOOL_CLASS_NAMES,
   SCHOOL_SECTIONS,
+  RECOGNIZED_DEGREES,
   validateClassFields,
   validatePersonName,
+  validateQualification,
   validateEmailWithDomain,
   validateIndianMobile,
   validatePasswordPolicy,
@@ -261,6 +263,9 @@ export default function ClassManagement() {
 
     const phoneErr = validateIndianMobile(teacherPhone, 'Mobile number', true);
     if (phoneErr) return setModalError(phoneErr);
+
+    const qualErr = validateQualification(teacherQualification, true);
+    if (qualErr) return setModalError(qualErr);
 
     if (!editingTeacher) {
       const pwdErr = validatePasswordPolicy(teacherPassword, 'Initial password');
@@ -868,7 +873,7 @@ export default function ClassManagement() {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Section (A, B, C, or D)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Section (A, B, or C)</label>
                 <select
                   value={section}
                   onChange={(e) => setSection(e.target.value)}
@@ -1161,14 +1166,23 @@ export default function ClassManagement() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Qualification</label>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Qualification (Valid Degree Required) *
+                  </label>
                   <input
                     type="text"
+                    list="recognized-degrees-list"
                     value={teacherQualification}
                     onChange={(e) => setTeacherQualification(e.target.value)}
-                    placeholder="e.g. M.Sc., B.Ed."
+                    placeholder="e.g. M.Sc., B.Ed. or B.A., D.El.Ed."
                     className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    required
                   />
+                  <datalist id="recognized-degrees-list">
+                    {RECOGNIZED_DEGREES.map((deg) => (
+                      <option key={deg} value={deg} />
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Joining Date</label>

@@ -14,8 +14,8 @@ public class CreateClassRequest {
     @Pattern(regexp = "^Class\\s+([1-9]|1[0-2])$", message = "Class must be between Class 1 and Class 12")
     private String className;
 
-    @NotBlank(message = "Section is required (A, B, C, or D)")
-    @Pattern(regexp = "^[A-Da-d]$", message = "Section must be A, B, C, or D")
+    @NotBlank(message = "Section is required (A, B, or C)")
+    @Pattern(regexp = "^[A-Ca-c]$", message = "Section must be A, B, or C")
     private String section;
 
     @NotBlank(message = "Academic year is required (e.g., 2026-2027)")

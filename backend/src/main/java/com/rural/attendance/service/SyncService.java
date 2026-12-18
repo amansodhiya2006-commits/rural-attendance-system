@@ -17,7 +17,7 @@ import java.util.*;
 @Service
 public class SyncService {
 
-    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE", "LATE");
+    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE", "HALF_DAY");
 
     private final AttendanceSessionRepository sessionRepository;
     private final AttendanceRecordRepository recordRepository;
@@ -96,7 +96,7 @@ public class SyncService {
                             throw new BadRequestException("Cannot synchronize attendance on Holiday/Weekly Off (" + nonWorkingReason + "): " + date);
                         }
 
-                        String period = sessionItem.getPeriod() != null ? sessionItem.getPeriod() : "DAILY";
+                        String period = "DAILY";
 
                         Optional<AttendanceSession> existing = sessionRepository.findBySchoolClassIdAndAttendanceDateAndPeriod(
                                 classEntity.getId(), date, period
@@ -143,6 +143,9 @@ public class SyncService {
                 totalProcessed++;
                 String clientOpId = recItem.getClientOperationId();
                 try {
+                    if (currentUser != null && !Boolean.TRUE.equals(currentUser.getActive())) {
+                        throw new AccessDeniedException("Teacher / Staff account is deactivated or resigned.");
+                    }
                     String normalizedStatus = recItem.getStatus() != null ? recItem.getStatus().trim().toUpperCase() : "";
                     if (!VALID_STATUSES.contains(normalizedStatus)) {
                         throw new BadRequestException("Invalid attendance status: " + recItem.getStatus());
@@ -181,12 +184,18 @@ public class SyncService {
 
                     Student student = studentRepository.findById(recItem.getStudentId())
                             .orElseThrow(() -> new ResourceNotFoundException("Student not found: " + recItem.getStudentId()));
+                    if (!Boolean.TRUE.equals(student.getActive()) || !"ACTIVE".equalsIgnoreCase(student.getStudentStatus())) {
+                        throw new BadRequestException("Cannot synchronize attendance for inactive/transferred student: " + student.getFullName());
+                    }
                     if (!student.getSchoolClass().getId().equals(session.getSchoolClass().getId())) {
                         throw new BadRequestException("Student " + student.getFullName() + " does not belong to this class");
                     }
 
-                    // Check for existing record in session + student
-                    Optional<AttendanceRecord> existingForStudent = recordRepository.findBySessionIdAndStudentId(session.getId(), student.getId());
+                    // Check for existing record by (student_id, attendance_date) or (session_id, student_id)
+                    final Long resolvedSessionId = session.getId();
+                    Optional<AttendanceRecord> existingForStudent = recordRepository
+                            .findByStudentIdAndAttendanceDate(student.getId(), session.getAttendanceDate())
+                            .or(() -> recordRepository.findBySessionIdAndStudentId(resolvedSessionId, student.getId()));
                     if (existingForStudent.isPresent()) {
                         AttendanceRecord serverRec = existingForStudent.get();
                         if (!serverRec.getStatus().equalsIgnoreCase(normalizedStatus)) {
@@ -242,16 +251,18 @@ public class SyncService {
                         }
                     }
 
-                    // Insert new record
+                    // Insert new record using authoritative server timestamp
                     AttendanceRecord newRec = new AttendanceRecord();
                     newRec.setSession(session);
                     newRec.setStudent(student);
+                    newRec.setAttendanceDate(session.getAttendanceDate());
                     newRec.setStatus(normalizedStatus);
                     newRec.setMarkingMethod(recItem.getMarkingMethod() != null ? recItem.getMarkingMethod() : "MANUAL");
                     newRec.setRecordedBy(currentUser);
                     newRec.setClientOperationId(clientOpId);
                     newRec.setRemarks(recItem.getRemarks());
                     newRec.setSyncStatus("SYNCED");
+                    newRec.setUpdatedAt(LocalDateTime.now());
 
                     AttendanceRecord saved = recordRepository.save(newRec);
 

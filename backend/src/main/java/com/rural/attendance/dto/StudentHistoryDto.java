@@ -17,6 +17,7 @@ public class StudentHistoryDto {
     private long presentCount;
     private long absentCount;
     private long leaveCount;
+    private long halfDayCount;
     private long lateCount;
     private double overallPercentage;
     private List<AttendanceRecordDto> historyRecords;
@@ -63,6 +64,9 @@ public class StudentHistoryDto {
 
     public long getLeaveCount() { return leaveCount; }
     public void setLeaveCount(long leaveCount) { this.leaveCount = leaveCount; }
+
+    public long getHalfDayCount() { return halfDayCount; }
+    public void setHalfDayCount(long halfDayCount) { this.halfDayCount = halfDayCount; }
 
     public long getLateCount() { return lateCount; }
     public void setLateCount(long lateCount) { this.lateCount = lateCount; }

@@ -36,6 +36,15 @@ public class Student {
     @Column(name = "photo_data", columnDefinition = "MEDIUMTEXT")
     private String photoData;
 
+    @Column(name = "aadhaar_encrypted", length = 255)
+    private String aadhaarEncrypted;
+
+    @Column(name = "aadhaar_masked", length = 20)
+    private String aadhaarMasked;
+
+    @Column(name = "aadhaar_hash", length = 64)
+    private String aadhaarHash;
+
     @Column(name = "roll_number", length = 20)
     private String rollNumber;
 
@@ -118,6 +127,15 @@ public class Student {
 
     public String getPhotoData() { return photoData; }
     public void setPhotoData(String photoData) { this.photoData = photoData; }
+
+    public String getAadhaarEncrypted() { return aadhaarEncrypted; }
+    public void setAadhaarEncrypted(String aadhaarEncrypted) { this.aadhaarEncrypted = aadhaarEncrypted; }
+
+    public String getAadhaarMasked() { return aadhaarMasked; }
+    public void setAadhaarMasked(String aadhaarMasked) { this.aadhaarMasked = aadhaarMasked; }
+
+    public String getAadhaarHash() { return aadhaarHash; }
+    public void setAadhaarHash(String aadhaarHash) { this.aadhaarHash = aadhaarHash; }
 
     public String getRollNumber() { return rollNumber; }
     public void setRollNumber(String rollNumber) { this.rollNumber = rollNumber; }

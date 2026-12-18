@@ -229,19 +229,11 @@ export default function AttendanceSession() {
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
                 <Clock className="w-4 h-4 text-blue-600" />
-                Period / Slot
+                Attendance Mode
               </label>
-              <select
-                value={period}
-                onChange={(e) => setPeriod(e.target.value)}
-                className="w-full px-3.5 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="DAILY">Daily Session (Full Day)</option>
-                <option value="MORNING">Morning Session</option>
-                <option value="AFTERNOON">Afternoon Session</option>
-                <option value="PERIOD_1">Period 1</option>
-                <option value="PERIOD_2">Period 2</option>
-              </select>
+              <div className="w-full px-3.5 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700">
+                Daily Single Attendance (Present / Absent / Leave / Half Day AM/PM)
+              </div>
             </div>
           </div>
 

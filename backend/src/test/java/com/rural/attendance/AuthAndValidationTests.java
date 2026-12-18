@@ -299,6 +299,7 @@ class AuthAndValidationTests {
                       "username": "weak_t_%d",
                       "email": "weak%d@ruraledu.in",
                       "password": "%s",
+                      "qualification": "B.Sc., B.Ed.",
                       "phoneNumber": "6123456789"
                     }
                     """.formatted(weakPwd.hashCode() & 0xfff, weakPwd.hashCode() & 0xfff, weakPwd);
@@ -309,20 +310,133 @@ class AuthAndValidationTests {
                     .andExpect(status().isBadRequest());
         }
 
-        // 7. Reject class outside Class 1-12 or section outside A-D
-        String badSection = """
+        // 7. Reject invalid/fake teacher qualification degrees
+        String fakeDegreeTeacher = """
                 {
-                  "schoolId": 1,
-                  "className": "Class 13",
-                  "section": "E",
-                  "academicYear": "2026-2027"
+                  "name": "Fake Degree Teacher",
+                  "username": "fakedeg_%d",
+                  "email": "fakedeg%d@ruraledu.in",
+                  "password": "Teacher@123",
+                  "qualification": "FakeDegree999",
+                  "phoneNumber": "6999888777"
                 }
-                """;
-        mockMvc.perform(post("/classes")
+                """.formatted(System.currentTimeMillis() % 10000, System.currentTimeMillis() % 10000);
+        mockMvc.perform(post("/auth/teachers")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(badSection))
+                        .content(fakeDegreeTeacher))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("Invalid or unrecognized degree")));
+
+        // 8. Reject class outside Class 1-12 or section outside A-C (e.g., D or E)
+        for (String sec : new String[]{"D", "E"}) {
+            String badSection = """
+                    {
+                      "schoolId": 1,
+                      "className": "Class 12",
+                      "section": "%s",
+                      "academicYear": "2026-2027"
+                    }
+                    """.formatted(sec);
+            mockMvc.perform(post("/classes")
+                            .header("Authorization", "Bearer " + adminToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(badSection))
+                    .andExpect(status().isBadRequest());
+        }
+
+        // 9. Reject future DOB or class-mismatched age, and invalid 12-digit Aadhaar
+        String badDobStudent = """
+                {
+                  "admissionNumber": "SCH-995",
+                  "fullName": "Young Test Student",
+                  "gender": "Male",
+                  "dateOfBirth": "%s",
+                  "classId": 1,
+                  "guardianName": "Mahesh Verma",
+                  "guardianPhone": "6888777666"
+                }
+                """.formatted(java.time.LocalDate.now().plusDays(10));
+        mockMvc.perform(post("/students")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badDobStudent))
                 .andExpect(status().isBadRequest());
+
+        String badAadhaarStudent = """
+                {
+                  "admissionNumber": "SCH-996",
+                  "fullName": "Aadhaar Test Student",
+                  "gender": "Male",
+                  "aadhaarNumber": "12345",
+                  "classId": 1,
+                  "guardianName": "Mahesh Verma",
+                  "guardianPhone": "6888777555"
+                }
+                """;
+        mockMvc.perform(post("/students")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(badAadhaarStudent))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void bruteForceLoginLockout_shouldLockAfter5FailedAttempts() throws Exception {
+        String adminToken = loginAndGetToken("admin", "admin123");
+        String suffix = String.valueOf(System.currentTimeMillis() % 100000);
+        String lockUser = "locktest_" + suffix;
+        String lockPhone = "67" + String.format("%08d", Math.abs(lockUser.hashCode()) % 100000000);
+        String teacherPayload = """
+                {
+                  "name": "Lock Test Teacher",
+                  "username": "%s",
+                  "email": "%s@ruraledu.in",
+                  "password": "LockUser@123",
+                  "qualification": "B.Ed.",
+                  "phoneNumber": "%s"
+                }
+                """.formatted(lockUser, lockUser, lockPhone);
+
+        mockMvc.perform(post("/auth/teachers")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(teacherPayload))
+                .andExpect(status().isOk());
+
+        // Unique phone duplicate check -> 409 Conflict
+        String dupPhoneTeacher = """
+                {
+                  "name": "Dup Phone Teacher",
+                  "username": "dup_%s",
+                  "email": "dup_%s@ruraledu.in",
+                  "password": "LockUser@123",
+                  "qualification": "B.Ed.",
+                  "phoneNumber": "%s"
+                }
+                """.formatted(suffix, suffix, lockPhone);
+        mockMvc.perform(post("/auth/teachers")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dupPhoneTeacher))
+                .andExpect(status().isConflict());
+
+        // Fail login 4 times -> 401; 5th fail -> 429; 6th attempt even with right password -> 429
+        String wrongCreds = objectMapper.writeValueAsString(
+                java.util.Map.of("username", lockUser, "password", "WrongPass@1")
+        );
+        for (int i = 0; i < 4; i++) {
+            mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(wrongCreds))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(wrongCreds))
+                .andExpect(status().isTooManyRequests());
+
+        String rightCreds = objectMapper.writeValueAsString(
+                java.util.Map.of("username", lockUser, "password", "LockUser@123")
+        );
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content(rightCreds))
+                .andExpect(status().isTooManyRequests());
     }
 
     @Test

@@ -8,6 +8,9 @@ public class StudentMonthlySummaryDto {
     private int presentDays;
     private int absentDays;
     private int leaveDays;
+    private int halfDays;
+    private String guardianPhone;
+    private String guardianEmail;
     private int totalSessions;
     private double attendancePercentage;
     private boolean belowThreshold;
@@ -34,6 +37,15 @@ public class StudentMonthlySummaryDto {
 
     public int getLeaveDays() { return leaveDays; }
     public void setLeaveDays(int leaveDays) { this.leaveDays = leaveDays; }
+
+    public int getHalfDays() { return halfDays; }
+    public void setHalfDays(int halfDays) { this.halfDays = halfDays; }
+
+    public String getGuardianPhone() { return guardianPhone; }
+    public void setGuardianPhone(String guardianPhone) { this.guardianPhone = guardianPhone; }
+
+    public String getGuardianEmail() { return guardianEmail; }
+    public void setGuardianEmail(String guardianEmail) { this.guardianEmail = guardianEmail; }
 
     public int getTotalSessions() { return totalSessions; }
     public void setTotalSessions(int totalSessions) { this.totalSessions = totalSessions; }

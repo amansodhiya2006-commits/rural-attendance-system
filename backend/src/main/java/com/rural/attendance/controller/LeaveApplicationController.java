@@ -54,6 +54,7 @@ public class LeaveApplicationController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<ApiResponse<LeaveApplicationDto>> submitLeave(
             @Valid @RequestBody LeaveApplicationCreateRequest request) {
         User currentUser = authService.getCurrentAuthenticatedUser();

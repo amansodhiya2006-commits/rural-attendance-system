@@ -122,6 +122,17 @@ export const studentService = {
     return res.data;
   },
 
+  async getNextStudentCode() {
+    const res = await api.get('/students/next-student-code');
+    return res.data;
+  },
+
+  async getNextRollNumber(classId) {
+    if (!classId) return '1';
+    const res = await api.get(`/students/next-roll-number?classId=${classId}`);
+    return res.data;
+  },
+
   async deleteStudentPermanently(id) {
     const res = await api.delete(`/students/${id}`);
     await removeCachedStudent(id).catch(() => {});

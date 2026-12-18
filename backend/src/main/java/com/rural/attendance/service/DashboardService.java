@@ -68,7 +68,7 @@ public class DashboardService {
             presentCount = recordRepository.countTodayByStatus(today, "PRESENT");
             absentCount = recordRepository.countTodayByStatus(today, "ABSENT");
             leaveCount = recordRepository.countTodayByStatus(today, "LEAVE");
-            lateCount = recordRepository.countTodayByStatus(today, "LATE");
+            lateCount = recordRepository.countTodayByStatus(today, "HALF_DAY") + recordRepository.countTodayByStatus(today, "LATE");
 
             recentDtos = sessionRepository.findAllRecentSessions().stream()
                     .limit(5)
@@ -101,7 +101,8 @@ public class DashboardService {
                     .mapToLong(cid -> recordRepository.countTodayByClassAndStatus(cid, today, "LEAVE"))
                     .sum();
             lateCount = assignedIds.stream()
-                    .mapToLong(cid -> recordRepository.countTodayByClassAndStatus(cid, today, "LATE"))
+                    .mapToLong(cid -> recordRepository.countTodayByClassAndStatus(cid, today, "HALF_DAY")
+                            + recordRepository.countTodayByClassAndStatus(cid, today, "LATE"))
                     .sum();
 
             recentDtos = sessionRepository.findAllRecentSessions().stream()
@@ -112,7 +113,8 @@ public class DashboardService {
         }
 
         long totalMarked = presentCount + absentCount + leaveCount + lateCount;
-        double percentage = totalMarked > 0 ? ((double) presentCount / totalMarked * 100.0) : 0.0;
+        double effectivePresent = presentCount + (0.5 * lateCount);
+        double percentage = totalMarked > 0 ? Math.min(100.0, effectivePresent / totalMarked * 100.0) : 0.0;
         String nonWorkingReason = holidayService.getNonWorkingReason(today);
 
         DashboardStatsDto stats = new DashboardStatsDto();

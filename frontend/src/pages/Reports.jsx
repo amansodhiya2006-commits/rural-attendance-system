@@ -78,7 +78,6 @@ export default function Reports() {
   const todayIso = new Date().toLocaleDateString('en-CA');
   const thirtyDaysAgoIso = new Date(Date.now() - 30 * 86400000).toLocaleDateString('en-CA');
   const [dailyDate, setDailyDate] = useState(todayIso);
-  const [dailyPeriod, setDailyPeriod] = useState('');
   const [startDate, setStartDate] = useState(thirtyDaysAgoIso);
   const [endDate, setEndDate] = useState(todayIso);
 
@@ -155,7 +154,7 @@ export default function Reports() {
     try {
       if (reportType === 'DAILY') {
         if (!selectedClassId) return;
-        const data = await reportService.getDailyReport(selectedClassId, dailyDate, dailyPeriod);
+        const data = await reportService.getDailyReport(selectedClassId, dailyDate, 'DAILY');
         setDailyReport(data);
       } else if (reportType === 'MONTHLY') {
         if (!selectedClassId) return;
@@ -220,7 +219,6 @@ export default function Reports() {
     selectedClassId,
     selectedStudentId,
     dailyDate,
-    dailyPeriod,
     selectedYear,
     selectedMonth,
     academicYear,
@@ -375,8 +373,8 @@ export default function Reports() {
       <div className="flex flex-col gap-3 no-print">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">{t('reportsTitle')}</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Formula: (Present Days / Total Working Days) &times; 100 — excluding Sundays, weekly offs, public holidays, vacations &amp; future dates
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Formula: ((Present Days + 0.5 &times; Half Days) / Total Working Days) &times; 100 — excluding Sundays, weekly offs, public holidays, vacations &amp; future dates
           </p>
         </div>
 
@@ -414,8 +412,8 @@ export default function Reports() {
             }}
             className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold"
           >
-            <option value="">All (A–D)</option>
-            {['A', 'B', 'C', 'D'].map((s) => (
+            <option value="">All (A–C)</option>
+            {['A', 'B', 'C'].map((s) => (
               <option key={s} value={s}>Sec {s}</option>
             ))}
           </select>
@@ -458,30 +456,15 @@ export default function Reports() {
         )}
 
         {reportType === 'DAILY' && (
-          <>
-            <div>
-              <label className="block text-slate-500 font-semibold mb-1">Date</label>
-              <input
-                type="date"
-                value={dailyDate}
-                onChange={(e) => setDailyDate(e.target.value)}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-500 font-semibold mb-1">Period / Slot</label>
-              <select
-                value={dailyPeriod}
-                onChange={(e) => setDailyPeriod(e.target.value)}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold"
-              >
-                <option value="">Auto (First Recorded)</option>
-                {STANDARD_PERIODS.map((p) => (
-                  <option key={p} value={p}>{PERIOD_LABELS[p] || p}</option>
-                ))}
-              </select>
-            </div>
-          </>
+          <div>
+            <label className="block text-slate-500 font-semibold mb-1">Date</label>
+            <input
+              type="date"
+              value={dailyDate}
+              onChange={(e) => setDailyDate(e.target.value)}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold"
+            />
+          </div>
         )}
 
         {reportType === 'MONTHLY' && (
@@ -660,9 +643,10 @@ export default function Reports() {
       {/* 1. DAILY REPORT */}
       {reportType === 'DAILY' && dailyReport && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm text-center">
             <div className="p-2"><div className="text-xl font-black">{dailyReport.totalEnrolled}</div><div className="text-[11px] text-slate-500">Enrolled</div></div>
             <div className="p-2"><div className="text-xl font-black text-emerald-600">{dailyReport.presentCount}</div><div className="text-[11px] text-slate-500">Present</div></div>
+            <div className="p-2"><div className="text-xl font-black text-sky-600">{dailyReport.halfDayCount || 0}</div><div className="text-[11px] text-slate-500">Half Day</div></div>
             <div className="p-2"><div className="text-xl font-black text-red-600">{dailyReport.absentCount}</div><div className="text-[11px] text-slate-500">Absent</div></div>
             <div className="p-2"><div className="text-xl font-black text-amber-600">{dailyReport.leaveCount}</div><div className="text-[11px] text-slate-500">On Leave</div></div>
             <div className="p-2"><div className="text-xl font-black text-blue-600">{dailyReport.attendancePercentage}%</div><div className="text-[11px] text-slate-500">Attendance %</div></div>
@@ -766,6 +750,7 @@ export default function Reports() {
                         <th className="px-5 py-3">Student Name</th>
                         <th className="px-5 py-3">Roll</th>
                         <th className="px-5 py-3 text-center">Present</th>
+                        <th className="px-5 py-3 text-center">Half Day</th>
                         <th className="px-5 py-3 text-center">Absent</th>
                         <th className="px-5 py-3 text-center">Leave</th>
                         <th className="px-5 py-3 text-center">Attendance %</th>
@@ -780,6 +765,7 @@ export default function Reports() {
                           <td className="px-5 py-3 font-bold">{s.fullName}</td>
                           <td className="px-5 py-3">{s.rollNumber || '-'}</td>
                           <td className="px-5 py-3 text-center font-bold text-emerald-600">{s.presentDays}</td>
+                          <td className="px-5 py-3 text-center font-bold text-sky-600">{s.halfDays || 0}</td>
                           <td className="px-5 py-3 text-center font-bold text-red-600">{s.absentDays}</td>
                           <td className="px-5 py-3 text-center font-bold text-amber-600">{s.leaveDays}</td>
                           <td className="px-5 py-3 text-center font-black">{s.attendancePercentage}%</td>
@@ -790,8 +776,8 @@ export default function Reports() {
                                 onClick={() => {
                                   setNoticeStudent(s);
                                   setNoticeChannel('ALL');
-                                  setNoticeEmail('');
-                                  setNoticePhone('');
+                                  setNoticeEmail(s.guardianEmail || '');
+                                  setNoticePhone(s.guardianPhone || '');
                                   setNoticeCustomMsg(
                                     `Dear Parent/Guardian, your ward ${s.fullName} (Scholar No: ${s.admissionNumber}, ${monthlyReport.className} - Sec ${monthlyReport.section}) has ${s.attendancePercentage}% attendance (below ${monthlyReport.thresholdPercentage}%). Please meet the teacher.`
                                   );
@@ -827,7 +813,7 @@ export default function Reports() {
             <div><div className="text-xl font-black text-emerald-600">{studentHistory.presentCount}</div><div className="text-[11px] text-slate-500">Present</div></div>
             <div><div className="text-xl font-black text-red-600">{studentHistory.absentCount}</div><div className="text-[11px] text-slate-500">Absent</div></div>
             <div><div className="text-xl font-black text-amber-600">{studentHistory.leaveCount || 0}</div><div className="text-[11px] text-slate-500">Leave</div></div>
-            <div><div className="text-xl font-black text-purple-600">{studentHistory.lateCount || 0}</div><div className="text-[11px] text-slate-500">Late</div></div>
+            <div><div className="text-xl font-black text-sky-600">{studentHistory.halfDayCount || 0}</div><div className="text-[11px] text-slate-500">Half Day</div></div>
             <div><div className="text-xl font-black text-blue-600">{studentHistory.overallPercentage}%</div><div className="text-[11px] text-slate-500">Percentage</div></div>
           </div>
 
@@ -1004,8 +990,8 @@ export default function Reports() {
                             onClick={() => {
                               setNoticeStudent(r);
                               setNoticeChannel('ALL');
-                              setNoticeEmail('');
-                              setNoticePhone('');
+                              setNoticeEmail(r.guardianEmail || '');
+                              setNoticePhone(r.guardianPhone || '');
                               setNoticeCustomMsg(
                                 `Dear Parent/Guardian, your ward ${r.fullName} (Scholar No: ${r.admissionNumber}, ${r.className} - Sec ${r.section}) has ${r.attendancePercentage}% attendance (below ${threshold}%). Please meet the teacher.`
                               );

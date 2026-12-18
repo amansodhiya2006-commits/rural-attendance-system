@@ -191,14 +191,15 @@ public class LeaveApplicationService {
                 : "Leave application #" + saved.getId() + " rejected (marked ABSENT by default)";
 
         for (AttendanceSession session : sessions) {
-            Optional<AttendanceRecord> existingOpt = recordRepository.findBySessionIdAndStudentId(
-                    session.getId(), saved.getStudent().getId()
-            );
+            Optional<AttendanceRecord> existingOpt = recordRepository
+                    .findByStudentIdAndAttendanceDate(saved.getStudent().getId(), session.getAttendanceDate())
+                    .or(() -> recordRepository.findBySessionIdAndStudentId(session.getId(), saved.getStudent().getId()));
 
             if (existingOpt.isPresent()) {
                 AttendanceRecord rec = existingOpt.get();
                 if (!targetStatus.equalsIgnoreCase(rec.getStatus())) {
                     String oldStatus = rec.getStatus();
+                    rec.setAttendanceDate(session.getAttendanceDate());
                     rec.setStatus(targetStatus);
                     rec.setRemarks(auditReason);
                     recordRepository.save(rec);
@@ -217,6 +218,7 @@ public class LeaveApplicationService {
                 AttendanceRecord rec = new AttendanceRecord();
                 rec.setSession(session);
                 rec.setStudent(saved.getStudent());
+                rec.setAttendanceDate(session.getAttendanceDate());
                 rec.setStatus(targetStatus);
                 rec.setMarkingMethod("MANUAL");
                 rec.setRecordedBy(principal);
@@ -237,13 +239,14 @@ public class LeaveApplicationService {
                 leave.getEndDate()
         );
         for (AttendanceSession session : sessions) {
-            Optional<AttendanceRecord> existingOpt = recordRepository.findBySessionIdAndStudentId(
-                    session.getId(), leave.getStudent().getId()
-            );
+            Optional<AttendanceRecord> existingOpt = recordRepository
+                    .findByStudentIdAndAttendanceDate(leave.getStudent().getId(), session.getAttendanceDate())
+                    .or(() -> recordRepository.findBySessionIdAndStudentId(session.getId(), leave.getStudent().getId()));
             if (existingOpt.isEmpty()) {
                 AttendanceRecord rec = new AttendanceRecord();
                 rec.setSession(session);
                 rec.setStudent(leave.getStudent());
+                rec.setAttendanceDate(session.getAttendanceDate());
                 rec.setStatus("ABSENT");
                 rec.setMarkingMethod("MANUAL");
                 rec.setRecordedBy(actor);

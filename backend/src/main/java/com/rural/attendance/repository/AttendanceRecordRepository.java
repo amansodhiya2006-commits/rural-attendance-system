@@ -15,6 +15,7 @@ import java.util.Optional;
 public interface AttendanceRecordRepository extends JpaRepository<AttendanceRecord, Long> {
     List<AttendanceRecord> findBySessionId(Long sessionId);
     Optional<AttendanceRecord> findBySessionIdAndStudentId(Long sessionId, Long studentId);
+    Optional<AttendanceRecord> findByStudentIdAndAttendanceDate(Long studentId, LocalDate attendanceDate);
     Optional<AttendanceRecord> findByClientOperationId(String clientOperationId);
 
     @Query("SELECT r FROM AttendanceRecord r WHERE r.student.id = :studentId ORDER BY r.session.attendanceDate DESC")

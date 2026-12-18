@@ -120,8 +120,8 @@ public class ClassService {
 
     private String normalizeSectionAToD(String raw) {
         String trimmed = raw != null ? raw.trim().toUpperCase() : "";
-        if (!trimmed.matches("^[A-D]$")) {
-            throw new BadRequestException("Section must be A, B, C, or D");
+        if (!trimmed.matches("^[A-C]$")) {
+            throw new BadRequestException("Section must be A, B, or C");
         }
         return trimmed;
     }

@@ -115,6 +115,7 @@ public class ReportService {
         long presentCount = 0;
         long absentCount = 0;
         long leaveCount = 0;
+        long halfDayCount = 0;
 
         for (Student s : students) {
             DailyReportDto.StudentDailyRecordDto row = new DailyReportDto.StudentDailyRecordDto();
@@ -133,6 +134,7 @@ public class ReportService {
                 row.setRemarks(rec.getRemarks());
 
                 if ("PRESENT".equalsIgnoreCase(rec.getStatus())) presentCount++;
+                else if ("HALF_DAY".equalsIgnoreCase(rec.getStatus())) halfDayCount++;
                 else if ("ABSENT".equalsIgnoreCase(rec.getStatus())) absentCount++;
                 else if ("LEAVE".equalsIgnoreCase(rec.getStatus())) leaveCount++;
             } else {
@@ -143,7 +145,8 @@ public class ReportService {
         }
 
         long totalEnrolled = students.size();
-        double percentage = totalEnrolled > 0 ? ((double) presentCount / totalEnrolled * 100.0) : 0.0;
+        double effectivePresent = presentCount + (0.5 * halfDayCount);
+        double percentage = totalEnrolled > 0 ? Math.min(100.0, effectivePresent / totalEnrolled * 100.0) : 0.0;
 
         DailyReportDto report = new DailyReportDto();
         report.setReportDate(date);
@@ -158,6 +161,7 @@ public class ReportService {
         report.setPresentCount(presentCount);
         report.setAbsentCount(absentCount);
         report.setLeaveCount(leaveCount);
+        report.setHalfDayCount(halfDayCount);
         report.setAttendancePercentage(Math.round(percentage * 10.0) / 10.0);
         report.setRecords(studentRecords);
 
@@ -289,11 +293,13 @@ public class ReportService {
             }
 
             int present = (int) dayStatusMap.values().stream().filter(v -> "PRESENT".equalsIgnoreCase(v)).count();
+            int halfDays = (int) dayStatusMap.values().stream().filter(v -> "HALF_DAY".equalsIgnoreCase(v)).count();
             int absent = (int) dayStatusMap.values().stream().filter(v -> "ABSENT".equalsIgnoreCase(v)).count();
             int leave = (int) dayStatusMap.values().stream().filter(v -> "LEAVE".equalsIgnoreCase(v)).count();
 
-            int divisor = effectiveWorkingDays > 0 ? effectiveWorkingDays : (present + absent + leave);
-            double pct = divisor > 0 ? Math.min(100.0, ((double) present / divisor * 100.0)) : 0.0;
+            int divisor = effectiveWorkingDays > 0 ? effectiveWorkingDays : (present + halfDays + absent + leave);
+            double effectivePresent = present + (0.5 * halfDays);
+            double pct = divisor > 0 ? Math.min(100.0, (effectivePresent / divisor * 100.0)) : 0.0;
             pct = Math.round(pct * 10.0) / 10.0;
 
             StudentMonthlySummaryDto summary = new StudentMonthlySummaryDto();
@@ -302,8 +308,11 @@ public class ReportService {
             summary.setFullName(s.getFullName());
             summary.setRollNumber(s.getRollNumber());
             summary.setPresentDays(present);
+            summary.setHalfDays(halfDays);
             summary.setAbsentDays(absent);
             summary.setLeaveDays(leave);
+            summary.setGuardianPhone(s.getGuardianPhone());
+            summary.setGuardianEmail(s.getGuardianEmail());
             summary.setTotalSessions(divisor);
             summary.setAttendancePercentage(pct);
             summary.setBelowThreshold(pct < cutoff);
@@ -354,6 +363,9 @@ public class ReportService {
     public List<Map<String, Object>> getClassWiseReport(LocalDate startDate, LocalDate endDate, String academicYear, User currentUser) {
         LocalDate end = endDate != null ? endDate : LocalDate.now();
         LocalDate start = startDate != null ? startDate : end.minusDays(30);
+        if (end.isBefore(start)) {
+            throw new BadRequestException("End date cannot be before start date.");
+        }
         boolean isAdmin = currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole());
 
         List<ClassEntity> classes = isAdmin
@@ -373,11 +385,12 @@ public class ReportService {
                     .filter(r -> holidayService.isWorkingDay(r.getSession().getAttendanceDate()))
                     .collect(Collectors.toList());
             long present = recs.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
+            long halfDays = recs.stream().filter(r -> "HALF_DAY".equalsIgnoreCase(r.getStatus())).count();
             long absent = recs.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
             long leave = recs.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
             long possible = (long) students.size() * Math.max(1, workingDays);
-            double pct = (!students.isEmpty() && workingDays > 0)
-                    ? Math.round(Math.min(100.0, ((double) present / possible) * 100.0) * 10.0) / 10.0
+            double pct = (!students.isEmpty() && workingDays > 0 && possible > 0)
+                    ? Math.round(Math.min(100.0, ((present + 0.5 * halfDays) / possible) * 100.0) * 10.0) / 10.0
                     : 0.0;
 
             Map<String, Object> m = new LinkedHashMap<>();
@@ -388,6 +401,7 @@ public class ReportService {
             m.put("enrolledStudents", students.size());
             m.put("workingDays", workingDays);
             m.put("presentCount", present);
+            m.put("halfDayCount", halfDays);
             m.put("absentCount", absent);
             m.put("leaveCount", leave);
             m.put("attendancePercentage", pct);
@@ -400,6 +414,9 @@ public class ReportService {
     public List<Map<String, Object>> getTeacherActivityReport(LocalDate startDate, LocalDate endDate, User currentUser) {
         LocalDate end = endDate != null ? endDate : LocalDate.now();
         LocalDate start = startDate != null ? startDate : end.minusDays(30);
+        if (end.isBefore(start)) {
+            throw new BadRequestException("End date cannot be before start date.");
+        }
         boolean isAdmin = currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole());
 
         List<User> teachers = isAdmin
@@ -437,6 +454,9 @@ public class ReportService {
                                                             Double threshold, User currentUser) {
         LocalDate end = endDate != null ? endDate : LocalDate.now();
         LocalDate start = startDate != null ? startDate : end.minusDays(30);
+        if (end.isBefore(start)) {
+            throw new BadRequestException("End date cannot be before start date.");
+        }
         double cutoff = (threshold != null && threshold >= 0 && threshold <= 100) ? threshold : 50.0;
         boolean isAdmin = currentUser == null || "ROLE_ADMIN".equals(currentUser.getRole());
 
@@ -465,8 +485,11 @@ public class ReportService {
                     m.put("className", c.getClassName());
                     m.put("section", c.getSection());
                     m.put("presentDays", s.getPresentDays());
+                    m.put("halfDays", s.getHalfDays());
                     m.put("absentDays", s.getAbsentDays());
                     m.put("leaveDays", s.getLeaveDays());
+                    m.put("guardianPhone", s.getGuardianPhone());
+                    m.put("guardianEmail", s.getGuardianEmail());
                     m.put("totalWorkingDays", s.getTotalSessions());
                     m.put("attendancePercentage", s.getAttendancePercentage());
                     m.put("thresholdPercentage", cutoff);

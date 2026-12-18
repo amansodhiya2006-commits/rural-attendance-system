@@ -286,7 +286,7 @@ export default function Dashboard() {
               {loading ? '...' : stats?.todayPresentCount || 0}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-              {t('presentToday')} {stats?.todayLateCount ? `(+${stats.todayLateCount} Late)` : ''}
+              {t('presentToday')} {stats?.todayLateCount ? `(+${stats.todayLateCount} Half Day)` : ''}
             </div>
           </div>
         </div>
@@ -427,9 +427,9 @@ export default function Dashboard() {
             {pendingCorrections.slice(0, 5).map((req) => (
               <div key={req.id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div>
-                  <span className="font-bold text-slate-900 dark:text-slate-100">{req.studentName}</span> ({req.className} - {req.section}, {req.sessionDate})
+                  <span className="font-bold text-slate-900 dark:text-slate-100">{req.studentName}</span> ({req.className} - {req.section}, {req.sessionDate || req.attendanceDate})
                   <div className="text-[11px] text-slate-500">
-                    {req.requestedFromStatus} → <strong className="text-emerald-600">{req.requestedToStatus}</strong> • By {req.requestedByName}: &ldquo;{req.changeReason}&rdquo;
+                    {req.requestedFromStatus || req.currentStatus} → <strong className="text-emerald-600">{req.requestedToStatus || req.requestedStatus}</strong> &bull; Reason: <span className="italic text-slate-700 dark:text-slate-300">&ldquo;{req.changeReason || req.reason}&rdquo;</span> &bull; By {req.requestedByName}
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">

@@ -3,15 +3,19 @@ package com.rural.attendance.service;
 import com.rural.attendance.dto.*;
 import com.rural.attendance.entity.User;
 import com.rural.attendance.exception.BadRequestException;
+import com.rural.attendance.exception.ConflictException;
 import com.rural.attendance.exception.ResourceNotFoundException;
+import com.rural.attendance.exception.TooManyRequestsException;
 import com.rural.attendance.repository.TeacherClassAssignmentRepository;
 import com.rural.attendance.repository.UserRepository;
 import com.rural.attendance.security.JwtTokenProvider;
 import com.rural.attendance.security.PasswordPolicyValidator;
+import com.rural.attendance.security.QualificationValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,6 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -34,6 +40,8 @@ public class AuthService {
     private static final Pattern MOBILE_PATTERN = Pattern.compile("^[6-9]\\d{9}$");
     private static final long OTP_TTL_MS = 5 * 60 * 1000L; // 5 minutes
     private static final int MAX_OTP_ATTEMPTS = 5;
+    private static final int MAX_LOGIN_ATTEMPTS = 5;
+    private static final int LOCKOUT_HOURS = 4;
 
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
@@ -71,22 +79,62 @@ public class AuthService {
         this.smsOtpService = smsOtpService;
     }
 
+    @Transactional(noRollbackFor = {BadCredentialsException.class, TooManyRequestsException.class, BadRequestException.class})
     public AuthResponse login(LoginRequest request) {
         String identifier = request.getUsername().trim();
         User user = findUserByIdentifier(identifier)
-                .orElseThrow(() -> new BadRequestException("Invalid username, email, mobile number, or password"));
+                .orElseThrow(() -> new BadCredentialsException("Invalid username, email, mobile number, or password"));
 
         if (!Boolean.TRUE.equals(user.getActive())) {
-            throw new BadRequestException("Account is deactivated. Please contact the administrator.");
+            throw new BadRequestException("Account is deactivated or resigned. Please contact the Principal / administrator.");
         }
 
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(user.getUsername(), request.getPassword())
-        );
+        LocalDateTime now = LocalDateTime.now();
+        if (user.getLockUntil() != null) {
+            if (now.isBefore(user.getLockUntil())) {
+                long minsLeft = Math.max(1, Duration.between(now, user.getLockUntil()).toMinutes());
+                long hrs = minsLeft / 60;
+                long remMins = minsLeft % 60;
+                throw new TooManyRequestsException(
+                        "Too many failed login attempts (5/5). Try again later in "
+                                + (hrs > 0 ? hrs + "h " + remMins + "m" : remMins + " minutes") + "."
+                );
+            } else {
+                // 4-hour lockout expired — grant a fresh 5-attempt window
+                user.setFailedLoginAttempts(0);
+                user.setLockUntil(null);
+                userRepository.save(user);
+            }
+        }
 
-        SecurityContextHolder.getContext().setAuthentication(authentication);
-        String jwt = tokenProvider.generateToken(authentication);
-        return buildAuthResponse(user, jwt);
+        try {
+            Authentication authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(user.getUsername(), request.getPassword())
+            );
+            user.setFailedLoginAttempts(0);
+            user.setLockUntil(null);
+            userRepository.save(user);
+
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+            String jwt = tokenProvider.generateToken(authentication);
+            return buildAuthResponse(user, jwt);
+        } catch (BadCredentialsException ex) {
+            int attempts = (user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1;
+            if (attempts >= MAX_LOGIN_ATTEMPTS) {
+                user.setFailedLoginAttempts(attempts);
+                user.setLockUntil(now.plusHours(LOCKOUT_HOURS));
+                userRepository.save(user);
+                throw new TooManyRequestsException(
+                        "Maximum 5 failed login attempts exceeded. Your account is locked for " + LOCKOUT_HOURS + " hours. Please try again later."
+                );
+            }
+            user.setFailedLoginAttempts(attempts);
+            userRepository.save(user);
+            int remaining = MAX_LOGIN_ATTEMPTS - attempts;
+            throw new BadCredentialsException(
+                    "Invalid credentials. " + remaining + " attempt(s) remaining before " + LOCKOUT_HOURS + "-hour lockout."
+            );
+        }
     }
 
     public Map<String, Object> requestMobileOtp(MobileOtpRequest request) {
@@ -348,8 +396,12 @@ public class AuthService {
             throw new BadRequestException("No authenticated user found in session");
         }
         String username = authentication.getName();
-        return userRepository.findByUsername(username)
+        User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new ResourceNotFoundException("Authenticated user not found: " + username));
+        if (!Boolean.TRUE.equals(user.getActive())) {
+            throw new org.springframework.security.access.AccessDeniedException("Account is deactivated or resigned.");
+        }
+        return user;
     }
 
     @Transactional(readOnly = true)
@@ -418,22 +470,26 @@ public class AuthService {
 
         PasswordPolicyValidator.validate(request.getPassword());
         validateEmailDomain(email);
+        String validatedQualification = QualificationValidator.validateAndNormalize(
+                request.getQualification(),
+                "ROLE_TEACHER".equals(targetRole)
+        );
 
         if (userRepository.existsByUsername(username)) {
-            throw new BadRequestException("Username is already taken");
+            throw new ConflictException("Username is already taken");
         }
         if (userRepository.existsByEmail(email)) {
-            throw new BadRequestException("Email is already registered");
+            throw new ConflictException("Email is already registered");
         }
         if (userRepository.findByNormalizedPhoneNumber(normalizedPhone).isPresent()) {
-            throw new BadRequestException("Mobile number is already registered to another user");
+            throw new ConflictException("This mobile number already exists for another user: +91 " + normalizedPhone);
         }
 
         String code = (request.getTeacherCode() != null && !request.getTeacherCode().isBlank())
                 ? request.getTeacherCode().trim().toUpperCase()
                 : generateNextTeacherCode(targetRole);
         if (userRepository.existsByTeacherCode(code)) {
-            throw new BadRequestException("Teacher / Staff ID is already assigned: " + code);
+            throw new ConflictException("Teacher / Staff ID is already assigned: " + code);
         }
 
         User user = new User();
@@ -445,7 +501,7 @@ public class AuthService {
         user.setPhoneNumber(normalizedPhone);
         user.setTeacherCode(code);
         user.setGender(request.getGender());
-        user.setQualification(request.getQualification());
+        user.setQualification(validatedQualification);
         user.setAddress(request.getAddress());
         user.setJoiningDate(request.getJoiningDate() != null ? request.getJoiningDate() : java.time.LocalDate.now());
         user.setMustChangePassword(Boolean.TRUE.equals(request.getMustChangePassword()));
@@ -465,8 +521,8 @@ public class AuthService {
 
         if (updates.get("name") != null && !String.valueOf(updates.get("name")).isBlank()) {
             String name = String.valueOf(updates.get("name")).trim();
-            if (!name.matches("^[A-Za-z .'-]{2,100}$")) {
-                throw new BadRequestException("Name must contain only letters and spaces");
+            if (!name.matches("^[A-Za-z ]{2,50}$")) {
+                throw new BadRequestException("Name must contain only letters and spaces (2-50 characters)");
             }
             target.setName(name);
         }
@@ -475,7 +531,7 @@ public class AuthService {
             if (!email.equalsIgnoreCase(target.getEmail())) {
                 validateEmailDomain(email);
                 if (userRepository.existsByEmail(email)) {
-                    throw new BadRequestException("Email is already registered");
+                    throw new ConflictException("Email is already registered");
                 }
                 target.setEmail(email);
             }
@@ -484,13 +540,16 @@ public class AuthService {
             String phone = normalizeIndianMobile(String.valueOf(updates.get("phoneNumber")));
             if (!phone.equals(target.getPhoneNumber())) {
                 if (userRepository.findByNormalizedPhoneNumber(phone).isPresent()) {
-                    throw new BadRequestException("Mobile number is already registered");
+                    throw new ConflictException("This mobile number already exists for another user: +91 " + phone);
                 }
                 target.setPhoneNumber(phone);
             }
         }
         if (updates.containsKey("gender")) target.setGender(updates.get("gender") != null ? String.valueOf(updates.get("gender")) : null);
-        if (updates.containsKey("qualification")) target.setQualification(updates.get("qualification") != null ? String.valueOf(updates.get("qualification")) : null);
+        if (updates.containsKey("qualification")) {
+            String qualRaw = updates.get("qualification") != null ? String.valueOf(updates.get("qualification")) : null;
+            target.setQualification(QualificationValidator.validateAndNormalize(qualRaw, "ROLE_TEACHER".equals(target.getRole())));
+        }
         if (updates.containsKey("address")) target.setAddress(updates.get("address") != null ? String.valueOf(updates.get("address")) : null);
         if (isCallerAdmin && updates.get("joiningDate") != null && !String.valueOf(updates.get("joiningDate")).isBlank()) {
             target.setJoiningDate(java.time.LocalDate.parse(String.valueOf(updates.get("joiningDate"))));

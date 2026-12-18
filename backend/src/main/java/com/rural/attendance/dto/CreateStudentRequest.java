@@ -13,8 +13,8 @@ public class CreateStudentRequest {
     private String admissionNumber;
 
     @NotBlank(message = "Full name is required")
-    @Size(min = 2, max = 120, message = "Student name must be between 2 and 120 characters")
-    @Pattern(regexp = "^[A-Za-z .'-]+$", message = "Student name must contain only letters and spaces (no numbers)")
+    @Size(min = 2, max = 50, message = "Student name must be between 2 and 50 characters")
+    @Pattern(regexp = "^[A-Za-z ]+$", message = "Student name must contain only letters and spaces (no numbers or symbols)")
     private String fullName;
 
     @Pattern(regexp = "^$|^(Male|Female|Other)$", message = "Gender must be Male, Female, or Other")
@@ -51,6 +51,7 @@ public class CreateStudentRequest {
     private String villageName;
     private String completeAddress;
     private String studentStatus;
+    private String aadhaarNumber;
 
     public CreateStudentRequest() {}
 
@@ -113,4 +114,7 @@ public class CreateStudentRequest {
 
     public String getStudentStatus() { return studentStatus; }
     public void setStudentStatus(String studentStatus) { this.studentStatus = studentStatus; }
+
+    public String getAadhaarNumber() { return aadhaarNumber; }
+    public void setAadhaarNumber(String aadhaarNumber) { this.aadhaarNumber = aadhaarNumber; }
 }

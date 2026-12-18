@@ -8,8 +8,8 @@ import java.time.LocalDate;
 
 public class CreateTeacherRequest {
     @NotBlank(message = "Full name is required")
-    @Size(min = 2, max = 100, message = "Name must be between 2 and 100 characters")
-    @Pattern(regexp = "^[A-Za-z .'-]+$", message = "Name must contain only letters, spaces, dots, apostrophes, or hyphens")
+    @Size(min = 2, max = 50, message = "Name must be between 2 and 50 characters")
+    @Pattern(regexp = "^[A-Za-z ]+$", message = "Name must contain only letters and spaces (2-50 characters)")
     private String name;
 
     @NotBlank(message = "Username is required")

@@ -38,6 +38,8 @@ import {
   validatePersonName,
   validateDigitsOnly,
   validateIndianMobile,
+  validateAadhaar,
+  validateDobForClass,
   formatIndianPhone,
   sanitize10DigitPhoneInput
 } from '../utils/validators';
@@ -76,6 +78,7 @@ export default function StudentManagement() {
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [gender, setGender] = useState('Male');
   const [photoData, setPhotoData] = useState('');
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [rollNumber, setRollNumber] = useState('');
   const [formClassId, setFormClassId] = useState('');
   const [admissionDate, setAdmissionDate] = useState(new Date().toISOString().split('T')[0]);
@@ -163,9 +166,32 @@ export default function StudentManagement() {
     return `SCH-${String(maxSeq + 1).padStart(3, '0')}`;
   };
 
+  const fetchAutoRollForClass = async (clsId) => {
+    if (!clsId) return;
+    if (isOnline) {
+      try {
+        const nextRoll = await studentService.getNextRollNumber(clsId);
+        if (nextRoll) {
+          setRollNumber(String(nextRoll));
+          return;
+        }
+      } catch (err) {
+        console.warn('Could not fetch next roll number from server:', err);
+      }
+    }
+    const maxLocalRoll = (students || [])
+      .filter((st) => Number(st.classId) === Number(clsId))
+      .reduce((acc, st) => {
+        const n = parseInt(String(st.rollNumber || '').replace(/\D/g, ''), 10);
+        return !Number.isNaN(n) && n > acc ? n : acc;
+      }, 0);
+    setRollNumber(String(maxLocalRoll + 1));
+  };
+
   const openCreateModal = async () => {
+    const initialClassId = selectedClassId || classes[0]?.id || '';
     setSelectedStudent(null);
-    setStudentCode('');
+    setStudentCode('STU-...');
     setAdmissionNumber(computeLocalNextScholarNumber());
     setFullName('');
     setFatherName('');
@@ -173,8 +199,9 @@ export default function StudentManagement() {
     setDateOfBirth('');
     setGender('Male');
     setPhotoData('');
+    setAadhaarNumber('');
     setRollNumber('');
-    setFormClassId(selectedClassId || classes[0]?.id || '');
+    setFormClassId(initialClassId);
     setAdmissionDate(new Date().toISOString().split('T')[0]);
     setAcademicYear(classes[0]?.academicYear || '2026-2027');
     setPreviousSchool('');
@@ -190,11 +217,18 @@ export default function StudentManagement() {
     setFormError('');
     if (isOnline) {
       try {
-        const nextCode = await studentService.getNextScholarNumber();
+        const [nextCode, nextStCode] = await Promise.all([
+          studentService.getNextScholarNumber(),
+          studentService.getNextStudentCode(),
+        ]);
         if (nextCode) setAdmissionNumber(nextCode);
+        if (nextStCode) setStudentCode(nextStCode);
       } catch (err) {
-        console.warn('Could not fetch next scholar number from server:', err);
+        console.warn('Could not fetch next IDs from server:', err);
       }
+    }
+    if (initialClassId) {
+      fetchAutoRollForClass(initialClassId);
     }
   };
 
@@ -208,6 +242,7 @@ export default function StudentManagement() {
     setDateOfBirth(s.dateOfBirth || '');
     setGender(s.gender || 'Male');
     setPhotoData(s.photoData || '');
+    setAadhaarNumber('');
     setRollNumber(s.rollNumber || '');
     setFormClassId(s.classId);
     setAdmissionDate(s.admissionDate || '');
@@ -314,6 +349,13 @@ export default function StudentManagement() {
     const emerErr = validateIndianMobile(emergencyContact, 'Emergency contact number', false);
     if (emerErr) return setFormError(emerErr);
 
+    const aadhaarErr = validateAadhaar(aadhaarNumber, false);
+    if (aadhaarErr) return setFormError(aadhaarErr);
+
+    const selectedClsObj = classes.find((c) => Number(c.id) === Number(formClassId));
+    const dobErr = validateDobForClass(dateOfBirth, selectedClsObj?.className);
+    if (dobErr) return setFormError(dobErr);
+
     const trimmedRoll = rollNumber.trim();
     if (trimmedRoll && formClassId) {
       const duplicateRoll = students.find(
@@ -328,7 +370,7 @@ export default function StudentManagement() {
     }
 
     const payload = {
-      studentCode: studentCode.trim() || undefined,
+      studentCode: studentCode && studentCode !== 'STU-...' ? studentCode.trim() : undefined,
       admissionNumber: admissionNumber.trim(),
       fullName: fullName.trim(),
       fatherName: fatherName.trim() || undefined,
@@ -336,6 +378,7 @@ export default function StudentManagement() {
       dateOfBirth: dateOfBirth || undefined,
       gender,
       photoData: photoData || undefined,
+      aadhaarNumber: aadhaarNumber.replace(/[\s-]/g, '').trim() || undefined,
       rollNumber: trimmedRoll,
       classId: Number(formClassId),
       admissionDate: admissionDate || undefined,
@@ -472,43 +515,8 @@ export default function StudentManagement() {
         </div>
       )}
 
-      {/* Filter and Search Bar */}
+      {/* Filter and Search Bar (Single Class Filter next to Threshold) */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
-        {/* Quick Class Filter Pills */}
-        {classes.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1 mr-1">
-              <Filter className="w-3.5 h-3.5 text-blue-600" />
-              Class:
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedClassId('')}
-              className={`px-3 py-1 rounded-full font-semibold transition ${
-                selectedClassId === ''
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              {isAdmin ? 'All Classes' : 'All Assigned Classes'}
-            </button>
-            {classes.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setSelectedClassId(String(c.id))}
-                className={`px-3 py-1 rounded-full font-semibold transition ${
-                  String(selectedClassId) === String(c.id)
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {c.className} - {c.section}
-              </button>
-            ))}
-          </div>
-        )}
-
         <div className="flex flex-col lg:flex-row gap-3">
           <div className="sm:w-56">
             <select
@@ -910,8 +918,8 @@ export default function StudentManagement() {
                     <div className="text-[11px] text-slate-500">Leave</div>
                   </div>
                   <div>
-                    <div className="font-extrabold text-purple-600">{studentHistory.lateCount || 0}</div>
-                    <div className="text-[11px] text-slate-500">Late</div>
+                    <div className="font-extrabold text-sky-600">{studentHistory.halfDayCount || 0}</div>
+                    <div className="text-[11px] text-slate-500">Half Day</div>
                   </div>
                   <div>
                     <div className="font-extrabold text-blue-600">{studentHistory.overallPercentage}%</div>
@@ -924,6 +932,9 @@ export default function StudentManagement() {
                   <div><span className="text-slate-400 block">Mother</span><span className="font-semibold">{selectedStudent.motherName || '-'}</span></div>
                   <div><span className="text-slate-400 block">Parent Mobile</span><span className="font-mono font-semibold">{formatIndianPhone(selectedStudent.guardianPhone)}</span></div>
                   <div><span className="text-slate-400 block">Village / Status</span><span className="font-semibold">{selectedStudent.villageName || '-'} • {selectedStudent.studentStatus || 'ACTIVE'}</span></div>
+                  {selectedStudent.aadhaarMasked && (
+                    <div><span className="text-slate-400 block">Aadhaar (Masked)</span><span className="font-mono font-semibold">{selectedStudent.aadhaarMasked}</span></div>
+                  )}
                 </div>
 
                 {studentHistory.monthlySummaries?.length > 0 && (
@@ -1014,14 +1025,14 @@ export default function StudentManagement() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Student ID (Auto if blank)
+                      Student ID (Auto Series)
                     </label>
                     <input
                       type="text"
                       value={studentCode}
-                      onChange={(e) => setStudentCode(e.target.value)}
+                      readOnly
                       placeholder="Auto (STU-0001)"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70 font-mono font-bold"
                     />
                   </div>
                   <div>
@@ -1094,19 +1105,35 @@ export default function StudentManagement() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  {photoData && (
-                    <img src={photoData} alt="Preview" className="w-10 h-10 rounded-full object-cover border border-slate-300" />
-                  )}
-                  <div className="flex-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                  <div className="flex items-center gap-3 sm:col-span-2">
+                    {photoData && (
+                      <img src={photoData} alt="Preview" className="w-10 h-10 rounded-full object-cover border border-slate-300" />
+                    )}
+                    <div className="flex-1">
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Student Photograph (Optional)
+                      </label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handlePhotoUpload}
+                        className="w-full text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:bg-blue-50 file:text-blue-700 file:font-semibold"
+                      />
+                    </div>
+                  </div>
+                  <div>
                     <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Student Photograph (Optional)
+                      Aadhaar No (12 Digits — Masked/Encrypted)
                     </label>
                     <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handlePhotoUpload}
-                      className="w-full text-[11px] text-slate-500 file:mr-2 file:py-1 file:px-2.5 file:rounded file:border-0 file:bg-blue-50 file:text-blue-700 file:font-semibold"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={12}
+                      value={aadhaarNumber}
+                      onChange={(e) => setAadhaarNumber(e.target.value.replace(/\D/g, '').slice(0, 12))}
+                      placeholder={selectedStudent?.aadhaarMasked || 'Optional 12 digits'}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
                     />
                   </div>
                 </div>
@@ -1122,7 +1149,13 @@ export default function StudentManagement() {
                     <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Class &amp; Section *</label>
                     <select
                       value={formClassId}
-                      onChange={(e) => setFormClassId(e.target.value)}
+                      onChange={(e) => {
+                        const newClsId = e.target.value;
+                        setFormClassId(newClsId);
+                        if (!selectedStudent) {
+                          fetchAutoRollForClass(newClsId);
+                        }
+                      }}
                       className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
                       required
                     >

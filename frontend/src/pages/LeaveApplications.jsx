@@ -251,7 +251,8 @@ export default function LeaveApplications() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Submit Leave Form */}
+        {/* Submit Leave Form (Teachers only; Principal receives requests for approval) */}
+        {!isAdmin && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex items-center gap-2">
             <CalendarDays className="w-4 h-4 text-blue-600" />
@@ -364,9 +365,10 @@ export default function LeaveApplications() {
             </button>
           </form>
         </div>
+        )}
 
         {/* Leave Requests List */}
-        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className={`${isAdmin ? 'lg:col-span-3' : 'lg:col-span-2'} bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden`}>
           <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-800">Submitted Leave Requests</h3>
             <div className="flex items-center gap-1.5 text-xs">

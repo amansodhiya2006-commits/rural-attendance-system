@@ -11,13 +11,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 public class AttendanceService {
 
-    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE", "LATE");
+    private static final Set<String> VALID_STATUSES = Set.of("PRESENT", "ABSENT", "LEAVE", "HALF_DAY");
+    private static final long MAX_CORRECTION_WINDOW_HOURS = 72L;
 
     private final AttendanceSessionRepository sessionRepository;
     private final AttendanceRecordRepository recordRepository;
@@ -70,16 +72,27 @@ public class AttendanceService {
         }
     }
 
+    private void verifyWithin72HourCorrectionWindow(LocalDate recordDate) {
+        if (recordDate == null) return;
+        long hoursOld = ChronoUnit.HOURS.between(recordDate.atStartOfDay(), LocalDateTime.now());
+        if (hoursOld > MAX_CORRECTION_WINDOW_HOURS) {
+            throw new BadRequestException(
+                    "Attendance records older than 72 hours (" + recordDate + ") are locked and cannot be modified."
+            );
+        }
+    }
+
     @Transactional
     public SessionDto createSession(SessionCreateRequest request, User currentUser) {
+        if (currentUser != null && !Boolean.TRUE.equals(currentUser.getActive())) {
+            throw new AccessDeniedException("Teacher / Staff account is deactivated or resigned.");
+        }
         verifyTodayAttendanceDate(request.getAttendanceDate());
         ClassEntity classEntity = classRepository.findById(request.getClassId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
         verifyClassAccess(currentUser, classEntity.getId());
 
-        String period = (request.getPeriod() != null && !request.getPeriod().trim().isEmpty())
-                ? request.getPeriod().trim()
-                : "DAILY";
+        String period = "DAILY";
 
         Optional<AttendanceSession> existing = sessionRepository.findBySchoolClassIdAndAttendanceDateAndPeriod(
                 classEntity.getId(), request.getAttendanceDate(), period
@@ -104,6 +117,9 @@ public class AttendanceService {
 
     @Transactional
     public SessionDto submitAttendance(AttendanceSubmitRequest request, User currentUser) {
+        if (currentUser != null && !Boolean.TRUE.equals(currentUser.getActive())) {
+            throw new AccessDeniedException("Teacher / Staff account is deactivated or resigned.");
+        }
         AttendanceSession session;
         if (request.getSessionId() != null) {
             session = sessionRepository.findById(request.getSessionId())
@@ -122,14 +138,17 @@ public class AttendanceService {
                 ClassEntity classEntity = classRepository.findById(request.getClassId())
                         .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
                 verifyClassAccess(currentUser, classEntity.getId());
-                session = new AttendanceSession();
-                session.setSchoolClass(classEntity);
-                session.setAttendanceDate(date);
-                session.setPeriod(request.getPeriod() != null ? request.getPeriod() : "DAILY");
-                session.setSessionName(request.getSessionName());
-                session.setCreatedBy(currentUser);
-                session.setClientSessionId(request.getClientSessionId());
-                session = sessionRepository.save(session);
+                session = sessionRepository.findBySchoolClassIdAndAttendanceDateAndPeriod(classEntity.getId(), date, "DAILY")
+                        .orElseGet(() -> {
+                            AttendanceSession s = new AttendanceSession();
+                            s.setSchoolClass(classEntity);
+                            s.setAttendanceDate(date);
+                            s.setPeriod("DAILY");
+                            s.setSessionName(request.getSessionName());
+                            s.setCreatedBy(currentUser);
+                            s.setClientSessionId(request.getClientSessionId());
+                            return sessionRepository.save(s);
+                        });
             }
         } else {
             LocalDate date = request.getAttendanceDate() != null ? request.getAttendanceDate() : LocalDate.now();
@@ -137,7 +156,7 @@ public class AttendanceService {
             ClassEntity classEntity = classRepository.findById(request.getClassId())
                     .orElseThrow(() -> new ResourceNotFoundException("Class not found with id: " + request.getClassId()));
             verifyClassAccess(currentUser, classEntity.getId());
-            String period = request.getPeriod() != null ? request.getPeriod() : "DAILY";
+            String period = "DAILY";
 
             session = sessionRepository.findBySchoolClassIdAndAttendanceDateAndPeriod(classEntity.getId(), date, period)
                     .orElseGet(() -> {
@@ -165,13 +184,20 @@ public class AttendanceService {
                 Student student = studentRepository.findById(item.getStudentId())
                         .orElseThrow(() -> new ResourceNotFoundException("Student not found with id: " + item.getStudentId()));
 
+                if (!Boolean.TRUE.equals(student.getActive()) || !"ACTIVE".equalsIgnoreCase(student.getStudentStatus())) {
+                    throw new BadRequestException("Cannot mark attendance for inactive/TC-issued/transferred student: " + student.getFullName());
+                }
                 if (!student.getSchoolClass().getId().equals(session.getSchoolClass().getId())) {
                     throw new BadRequestException("Student " + student.getFullName() + " does not belong to class " + session.getSchoolClass().getClassName());
                 }
 
-                Optional<AttendanceRecord> existingRec = recordRepository.findBySessionIdAndStudentId(session.getId(), student.getId());
+                Optional<AttendanceRecord> existingRec = recordRepository
+                        .findByStudentIdAndAttendanceDate(student.getId(), session.getAttendanceDate())
+                        .or(() -> recordRepository.findBySessionIdAndStudentId(session.getId(), student.getId()));
                 if (existingRec.isPresent()) {
                     AttendanceRecord rec = existingRec.get();
+                    rec.setSession(session);
+                    rec.setAttendanceDate(session.getAttendanceDate());
                     rec.setStatus(normalizedStatus);
                     rec.setMarkingMethod(item.getMarkingMethod() != null ? item.getMarkingMethod() : "MANUAL");
                     rec.setRemarks(item.getRemarks());
@@ -182,6 +208,7 @@ public class AttendanceService {
                     AttendanceRecord rec = new AttendanceRecord();
                     rec.setSession(session);
                     rec.setStudent(student);
+                    rec.setAttendanceDate(session.getAttendanceDate());
                     rec.setStatus(normalizedStatus);
                     rec.setMarkingMethod(item.getMarkingMethod() != null ? item.getMarkingMethod() : "MANUAL");
                     rec.setRecordedBy(currentUser);
@@ -222,8 +249,13 @@ public class AttendanceService {
 
         verifyClassAccess(currentUser, record.getSession().getSchoolClass().getId());
 
-        boolean isAdmin = currentUser != null && "ROLE_ADMIN".equals(currentUser.getRole());
+        if (currentUser != null && !Boolean.TRUE.equals(currentUser.getActive())) {
+            throw new AccessDeniedException("Teacher / Staff account is deactivated or resigned.");
+        }
         LocalDate recordDate = record.getSession().getAttendanceDate();
+        verifyWithin72HourCorrectionWindow(recordDate);
+
+        boolean isAdmin = currentUser != null && "ROLE_ADMIN".equals(currentUser.getRole());
         if (!isAdmin && recordDate != null && !recordDate.equals(LocalDate.now())) {
             throw new AccessDeniedException(
                     "Teachers can only edit today's (" + LocalDate.now() + ") attendance directly. Submit a Past-Date Correction Request for Principal approval."
@@ -263,6 +295,7 @@ public class AttendanceService {
         AttendanceRecord record = recordRepository.findById(request.getRecordId())
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance record not found with id: " + request.getRecordId()));
         verifyClassAccess(currentUser, record.getSession().getSchoolClass().getId());
+        verifyWithin72HourCorrectionWindow(record.getSession().getAttendanceDate());
 
         String requestedStatus = request.getNewStatus() != null ? request.getNewStatus().trim().toUpperCase() : "";
         if (!VALID_STATUSES.contains(requestedStatus)) {
@@ -347,6 +380,7 @@ public class AttendanceService {
         m.put("recordId", e.getRecord().getId());
         m.put("sessionId", e.getSession().getId());
         m.put("attendanceDate", e.getSession().getAttendanceDate());
+        m.put("sessionDate", e.getSession().getAttendanceDate());
         m.put("period", e.getSession().getPeriod());
         m.put("classId", e.getSession().getSchoolClass().getId());
         m.put("className", e.getSession().getSchoolClass().getClassName());
@@ -354,9 +388,13 @@ public class AttendanceService {
         m.put("studentId", e.getStudent().getId());
         m.put("studentName", e.getStudent().getFullName());
         m.put("scholarNumber", e.getStudent().getAdmissionNumber());
+        m.put("admissionNumber", e.getStudent().getAdmissionNumber());
         m.put("currentStatus", e.getCurrentStatus());
+        m.put("requestedFromStatus", e.getCurrentStatus());
         m.put("requestedStatus", e.getRequestedStatus());
+        m.put("requestedToStatus", e.getRequestedStatus());
         m.put("reason", e.getReason());
+        m.put("changeReason", e.getReason());
         m.put("status", e.getStatus());
         m.put("requestedByName", e.getRequestedBy().getName());
         m.put("reviewedByName", e.getReviewedBy() != null ? e.getReviewedBy().getName() : null);
@@ -390,6 +428,7 @@ public class AttendanceService {
         long present = records.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
         long absent = records.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
         long leave = records.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
+        long halfDays = records.stream().filter(r -> "HALF_DAY".equalsIgnoreCase(r.getStatus())).count();
         long late = records.stream().filter(r -> "LATE".equalsIgnoreCase(r.getStatus())).count();
         long total = records.size();
 
@@ -410,7 +449,8 @@ public class AttendanceService {
                 .count());
 
         double divisor = total > 0 ? total : totalWorkingDays;
-        double percentage = divisor > 0 ? (double) present / divisor * 100.0 : 0.0;
+        double effectivePresent = present + (0.5 * halfDays);
+        double percentage = divisor > 0 ? Math.min(100.0, effectivePresent / divisor * 100.0) : 0.0;
 
         // Build Monthly Summaries map (YYYY-MM)
         Map<String, List<AttendanceRecord>> byMonth = records.stream()
@@ -422,14 +462,16 @@ public class AttendanceService {
                     long p = list.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
                     long a = list.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
                     long l = list.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
+                    long hd = list.stream().filter(r -> "HALF_DAY".equalsIgnoreCase(r.getStatus())).count();
                     long lt = list.stream().filter(r -> "LATE".equalsIgnoreCase(r.getStatus())).count();
-                    double mpct = !list.isEmpty() ? Math.round(((double) p / list.size()) * 1000.0) / 10.0 : 0.0;
+                    double mpct = !list.isEmpty() ? Math.round(((p + 0.5 * hd) / list.size()) * 1000.0) / 10.0 : 0.0;
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("monthKey", entry.getKey());
                     m.put("total", list.size());
                     m.put("present", p);
                     m.put("absent", a);
                     m.put("leave", l);
+                    m.put("halfDay", hd);
                     m.put("late", lt);
                     m.put("percentage", mpct);
                     return m;
@@ -445,13 +487,15 @@ public class AttendanceService {
                     long p = list.stream().filter(r -> "PRESENT".equalsIgnoreCase(r.getStatus())).count();
                     long a = list.stream().filter(r -> "ABSENT".equalsIgnoreCase(r.getStatus())).count();
                     long l = list.stream().filter(r -> "LEAVE".equalsIgnoreCase(r.getStatus())).count();
-                    double ypct = !list.isEmpty() ? Math.round(((double) p / list.size()) * 1000.0) / 10.0 : 0.0;
+                    long hd = list.stream().filter(r -> "HALF_DAY".equalsIgnoreCase(r.getStatus())).count();
+                    double ypct = !list.isEmpty() ? Math.round(((p + 0.5 * hd) / list.size()) * 1000.0) / 10.0 : 0.0;
                     Map<String, Object> m = new LinkedHashMap<>();
                     m.put("year", entry.getKey());
                     m.put("total", list.size());
                     m.put("present", p);
                     m.put("absent", a);
                     m.put("leave", l);
+                    m.put("halfDay", hd);
                     m.put("percentage", ypct);
                     return m;
                 }).collect(Collectors.toList());
@@ -470,6 +514,7 @@ public class AttendanceService {
         dto.setPresentCount(present);
         dto.setAbsentCount(absent);
         dto.setLeaveCount(leave);
+        dto.setHalfDayCount(halfDays);
         dto.setLateCount(late);
         dto.setOverallPercentage(Math.round(percentage * 10.0) / 10.0);
         dto.setMonthlySummaries(monthlySummaries);

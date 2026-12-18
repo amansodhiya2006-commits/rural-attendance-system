@@ -1,11 +1,13 @@
 package com.rural.attendance.entity;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "attendance_records", uniqueConstraints = {
-    @UniqueConstraint(name = "uk_session_student", columnNames = {"session_id", "student_id"})
+    @UniqueConstraint(name = "uk_session_student", columnNames = {"session_id", "student_id"}),
+    @UniqueConstraint(name = "uk_attendance_record_student_date", columnNames = {"student_id", "attendance_date"})
 })
 public class AttendanceRecord {
 
@@ -21,8 +23,11 @@ public class AttendanceRecord {
     @JoinColumn(name = "student_id", nullable = false)
     private Student student;
 
+    @Column(name = "attendance_date", nullable = false)
+    private LocalDate attendanceDate;
+
     @Column(nullable = false, length = 20)
-    private String status; // PRESENT, ABSENT, LEAVE
+    private String status; // PRESENT, ABSENT, LEAVE, HALF_DAY
 
     @Column(name = "marking_method", nullable = false, length = 20)
     private String markingMethod = "MANUAL"; // MANUAL, QR_SCAN
@@ -46,8 +51,18 @@ public class AttendanceRecord {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt = LocalDateTime.now();
 
+    @PrePersist
+    public void prePersist() {
+        if (this.attendanceDate == null && this.session != null) {
+            this.attendanceDate = this.session.getAttendanceDate();
+        }
+    }
+
     @PreUpdate
     public void preUpdate() {
+        if (this.attendanceDate == null && this.session != null) {
+            this.attendanceDate = this.session.getAttendanceDate();
+        }
         this.updatedAt = LocalDateTime.now();
     }
 
@@ -61,6 +76,9 @@ public class AttendanceRecord {
 
     public Student getStudent() { return student; }
     public void setStudent(Student student) { this.student = student; }
+
+    public LocalDate getAttendanceDate() { return attendanceDate; }
+    public void setAttendanceDate(LocalDate attendanceDate) { this.attendanceDate = attendanceDate; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }

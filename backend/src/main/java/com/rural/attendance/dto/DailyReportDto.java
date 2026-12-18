@@ -15,6 +15,7 @@ public class DailyReportDto {
     private long presentCount;
     private long absentCount;
     private long leaveCount;
+    private long halfDayCount;
     private double attendancePercentage;
     private List<SessionOptionDto> availableSessions;
     private List<StudentDailyRecordDto> records;
@@ -53,6 +54,9 @@ public class DailyReportDto {
 
     public long getLeaveCount() { return leaveCount; }
     public void setLeaveCount(long leaveCount) { this.leaveCount = leaveCount; }
+
+    public long getHalfDayCount() { return halfDayCount; }
+    public void setHalfDayCount(long halfDayCount) { this.halfDayCount = halfDayCount; }
 
     public double getAttendancePercentage() { return attendancePercentage; }
     public void setAttendancePercentage(double attendancePercentage) { this.attendancePercentage = attendancePercentage; }
