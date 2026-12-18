@@ -65,7 +65,7 @@ public class DataInitializer implements CommandLineRunner {
         school.setAddress("Village Bilkisganj, Block Sehore");
         school.setDistrict("Sehore");
         school.setState("Madhya Pradesh");
-        school.setContactNumber("+91 98765 43210");
+        school.setContactNumber("9876543210");
         school.setActive(true);
         school = schoolRepository.save(school);
 
@@ -76,7 +76,7 @@ public class DataInitializer implements CommandLineRunner {
         admin.setEmail("admin@ruraledu.in");
         admin.setPasswordHash(passwordEncoder.encode("admin123"));
         admin.setRole("ROLE_ADMIN");
-        admin.setPhoneNumber("+91 94250 11223");
+        admin.setPhoneNumber("9425011223");
         admin.setActive(true);
         admin = userRepository.save(admin);
 
@@ -86,7 +86,7 @@ public class DataInitializer implements CommandLineRunner {
         teacher1.setEmail("sunita@ruraledu.in");
         teacher1.setPasswordHash(passwordEncoder.encode("teacher123"));
         teacher1.setRole("ROLE_TEACHER");
-        teacher1.setPhoneNumber("+91 98260 22334");
+        teacher1.setPhoneNumber("9826022334");
         teacher1.setActive(true);
         teacher1 = userRepository.save(teacher1);
 
@@ -96,15 +96,15 @@ public class DataInitializer implements CommandLineRunner {
         teacher2.setEmail("rajesh@ruraledu.in");
         teacher2.setPasswordHash(passwordEncoder.encode("teacher123"));
         teacher2.setRole("ROLE_TEACHER");
-        teacher2.setPhoneNumber("+91 97550 33445");
+        teacher2.setPhoneNumber("9755033445");
         teacher2.setActive(true);
         teacher2 = userRepository.save(teacher2);
 
-        // 3. Create Classes 1 to 12, each with Sections A, B, C, D
+        // 3. Create Classes 1 to 12, each with Sections A, B, C
         ClassEntity class5A = null;
         ClassEntity class6A = null;
         ClassEntity class7A = null;
-        String[] sections = {"A", "B", "C", "D"};
+        String[] sections = {"A", "B", "C"};
         for (int grade = 1; grade <= 12; grade++) {
             String cname = "Class " + grade;
             for (String sec : sections) {
