@@ -517,7 +517,7 @@ export default function ClassManagement() {
           <option value="">All Classes (1st – 12th)</option>
           {SCHOOL_CLASS_NAMES.map((cname) => (
             <option key={cname} value={cname}>
-              {cname} (Sections A–D)
+              {cname} (Sections A–C)
             </option>
           ))}
         </select>
@@ -531,7 +531,7 @@ export default function ClassManagement() {
               setSearchQuery(e.target.value);
               setCurrentPage(1);
             }}
-            placeholder="Search classes by name, section (A-D), or academic year..."
+            placeholder="Search classes by name, section (A-C), or academic year..."
             className="w-full pl-9 pr-4 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
