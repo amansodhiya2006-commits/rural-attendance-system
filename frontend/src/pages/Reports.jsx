@@ -132,7 +132,7 @@ export default function Reports() {
   useEffect(() => {
     if (!selectedClassId) return;
     studentService
-      .getStudents(selectedClassId, true)
+      .getStudents(selectedClassId, '', true)
       .then((list) => {
         setStudentsInClass(list || []);
         if (list && list.length > 0) {
@@ -289,7 +289,7 @@ export default function Reports() {
         `Sch: ${studentHistory.admissionNumber} | ${studentHistory.className} - Section ${studentHistory.section} | Overall: ${studentHistory.overallPercentage}%`,
         ['Date', 'Status', 'Method', 'Recorded By', 'Remarks'],
         (studentHistory.historyRecords || []).map((rec) => [
-          rec.sessionDate || '-',
+          rec.attendanceDate || rec.sessionDate || '-',
           rec.status,
           rec.markingMethod || 'MANUAL',
           rec.recordedByName || '-',
@@ -354,7 +354,7 @@ export default function Reports() {
       exportGenericRowsToExcel(
         'Student History',
         (studentHistory.historyRecords || []).map((rec) => ({
-          Date: rec.sessionDate || '-',
+          Date: rec.attendanceDate || rec.sessionDate || '-',
           Status: rec.status,
           Method: rec.markingMethod || 'MANUAL',
           'Recorded By': rec.recordedByName || '-',
@@ -861,7 +861,7 @@ export default function Reports() {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {(studentHistory.historyRecords || []).map((rec) => (
                     <tr key={rec.id}>
-                      <td className="px-5 py-3 font-mono">{rec.sessionDate || '-'}</td>
+                      <td className="px-5 py-3 font-mono">{rec.attendanceDate || rec.sessionDate || '-'}</td>
                       <td className="px-5 py-3"><StatusBadge status={rec.status} /></td>
                       <td className="px-5 py-3 font-mono text-[11px]">{rec.markingMethod}</td>
                       <td className="px-5 py-3">{rec.recordedByName}</td>
