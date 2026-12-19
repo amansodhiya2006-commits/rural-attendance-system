@@ -33,7 +33,7 @@ public class Student {
     @Column(name = "date_of_birth")
     private LocalDate dateOfBirth;
 
-    @Column(name = "photo_data", columnDefinition = "MEDIUMTEXT")
+    @Column(name = "photo_data", columnDefinition = "TEXT")
     private String photoData;
 
     @Column(name = "aadhaar_encrypted", length = 255)

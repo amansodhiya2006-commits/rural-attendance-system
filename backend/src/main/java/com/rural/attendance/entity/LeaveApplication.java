@@ -39,9 +39,9 @@ public class LeaveApplication {
     @Column(name = "attachment_mime_type", length = 100)
     private String attachmentMimeType;
 
-    @Lob
     @Basic(fetch = FetchType.LAZY)
-    @Column(name = "attachment_data", columnDefinition = "LONGBLOB")
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARBINARY)
+    @Column(name = "attachment_data")
     private byte[] attachmentData;
 
     @Column(nullable = false, length = 20)
