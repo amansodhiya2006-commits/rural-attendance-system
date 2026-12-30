@@ -4,6 +4,7 @@ services:
     name: rural-attendance-backend
     runtime: docker
     plan: free
+    autoDeployTrigger: commit
     rootDir: backend
     dockerfilePath: Dockerfile
     healthCheckPath: /api/auth/health
